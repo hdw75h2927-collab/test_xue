@@ -1,7 +1,7 @@
 import { defineConfig } from "drizzle-kit";
 import path from "path";
 
-const dbUrl = process.env.SUPABASE_URL || process.env.DATABASE_URL;
+const dbUrl = process.env.SUPABASE_POOLER_URL || process.env.SUPABASE_URL || process.env.DATABASE_URL;
 if (!dbUrl) {
   throw new Error("SUPABASE_URL or DATABASE_URL must be set");
 }
