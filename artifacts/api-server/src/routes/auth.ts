@@ -1,156 +1,145 @@
 import { Router } from "express";
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
+import { pool } from "@workspace/db";
 
 const authRouter = Router();
 
-const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || "";
+const JWT_SECRET = process.env.SESSION_SECRET || "aiops-secret-fallback";
+const JWT_EXPIRES_IN = 60 * 60 * 24 * 30; // 30 days in seconds
 
-// SUPABASE_URL may be a postgres:// URI — extract project ID and build REST base URL
-function getSupabaseRestUrl(): string {
-  const raw = process.env.SUPABASE_URL || "";
-  if (raw.startsWith("https://")) return raw.replace(/\/$/, "");
-  // postgres://...@db.<PROJECT_ID>.supabase.co:5432/postgres
-  const match = raw.match(/@db\.([^.]+)\.supabase\.co/);
-  if (match) return `https://${match[1]}.supabase.co`;
-  // pooler URI with user postgres.<PROJECT_ID>
-  const poolerMatch = raw.match(/\/\/postgres\.([^:@]+)[@:]/);
-  if (poolerMatch) return `https://${poolerMatch[1]}.supabase.co`;
-  throw new Error(`Cannot determine Supabase REST URL from: ${raw.substring(0, 30)}...`);
+function makeToken(userId: string, email: string) {
+  return jwt.sign({ sub: userId, email }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
 }
 
-const SUPABASE_REST_URL = getSupabaseRestUrl();
-
-async function supabasePost(path: string, body: object, token?: string) {
-  const res = await fetch(`${SUPABASE_REST_URL}/auth/v1${path}`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "apikey": SUPABASE_ANON_KEY,
-      "Authorization": `Bearer ${token || SUPABASE_ANON_KEY}`,
-    },
-    body: JSON.stringify(body),
-  });
-  const data = await res.json();
-  return { ok: res.ok, status: res.status, data };
+function validateEmail(email: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
 // POST /api/auth/signup
 authRouter.post("/auth/signup", async (req, res) => {
-  const { email, password } = req.body;
+  const { email, password } = req.body ?? {};
+
   if (!email || !password) {
     res.status(400).json({ error: "Email и пароль обязательны" });
     return;
   }
+  if (!validateEmail(email.trim())) {
+    res.status(400).json({ error: "Неверный формат email" });
+    return;
+  }
+  if (password.length < 6) {
+    res.status(400).json({ error: "Пароль должен быть не менее 6 символов" });
+    return;
+  }
+
   try {
-    const { ok, data } = await supabasePost("/signup", { email, password });
-
-    if (!ok) {
-      const msg = data?.error_description || data?.msg || data?.message || "Ошибка регистрации";
-      res.status(400).json({ error: translateError(msg) });
+    const exists = await pool.query(
+      "SELECT id FROM app_users WHERE email = $1",
+      [email.trim().toLowerCase()]
+    );
+    if (exists.rows.length > 0) {
+      res.status(400).json({ error: "Пользователь с таким email уже существует" });
       return;
     }
 
-    // If session returned → email confirmation is OFF, auto-login
-    if (data?.access_token) {
-      res.json({
-        requiresConfirmation: false,
-        user: data.user,
-        session: {
-          access_token: data.access_token,
-          refresh_token: data.refresh_token,
-          expires_in: data.expires_in ?? 3600,
-        },
-      });
-      return;
-    }
+    const passwordHash = await bcrypt.hash(password, 12);
+    const result = await pool.query(
+      "INSERT INTO app_users (email, password_hash) VALUES ($1, $2) RETURNING id, email",
+      [email.trim().toLowerCase(), passwordHash]
+    );
 
-    // Email confirmation required — user object may be in data.user or data itself
-    const user = data?.user ?? (data?.id ? data : null);
-    res.json({ requiresConfirmation: true, user });
+    const user = result.rows[0];
+    const token = makeToken(user.id, user.email);
+
+    res.json({
+      user: { id: user.id, email: user.email },
+      session: {
+        access_token: token,
+        refresh_token: token,
+        expires_in: JWT_EXPIRES_IN,
+      },
+    });
   } catch (e) {
     req.log.error(e, "auth/signup error");
-    res.status(500).json({ error: "Ошибка сервера" });
+    res.status(500).json({ error: "Ошибка сервера при регистрации" });
   }
 });
 
 // POST /api/auth/login
 authRouter.post("/auth/login", async (req, res) => {
-  const { email, password } = req.body;
+  const { email, password } = req.body ?? {};
+
   if (!email || !password) {
     res.status(400).json({ error: "Email и пароль обязательны" });
     return;
   }
+
   try {
-    const { ok, data } = await supabasePost("/token?grant_type=password", { email, password });
-    if (!ok) {
-      const msg = data?.error_description || data?.msg || data?.message || "Неверный email или пароль";
-      res.status(400).json({ error: translateError(msg) });
+    const result = await pool.query(
+      "SELECT id, email, password_hash FROM app_users WHERE email = $1",
+      [email.trim().toLowerCase()]
+    );
+
+    if (result.rows.length === 0) {
+      res.status(400).json({ error: "Неверный email или пароль" });
       return;
     }
+
+    const user = result.rows[0];
+    const valid = await bcrypt.compare(password, user.password_hash);
+    if (!valid) {
+      res.status(400).json({ error: "Неверный email или пароль" });
+      return;
+    }
+
+    const token = makeToken(user.id, user.email);
     res.json({
-      user: data.user,
+      user: { id: user.id, email: user.email },
       session: {
-        access_token: data.access_token,
-        refresh_token: data.refresh_token,
-        expires_in: data.expires_in ?? 3600,
+        access_token: token,
+        refresh_token: token,
+        expires_in: JWT_EXPIRES_IN,
       },
     });
   } catch (e) {
     req.log.error(e, "auth/login error");
-    res.status(500).json({ error: "Ошибка сервера" });
+    res.status(500).json({ error: "Ошибка сервера при входе" });
   }
 });
 
 // POST /api/auth/refresh
 authRouter.post("/auth/refresh", async (req, res) => {
-  const { refresh_token } = req.body;
+  const { refresh_token } = req.body ?? {};
   if (!refresh_token) {
     res.status(400).json({ error: "Refresh token обязателен" });
     return;
   }
+
   try {
-    const { ok, data } = await supabasePost("/token?grant_type=refresh_token", { refresh_token });
-    if (!ok) {
-      res.status(401).json({ error: "Сессия истекла. Войдите снова." });
+    const decoded = jwt.verify(refresh_token, JWT_SECRET) as { sub: string; email: string };
+    const result = await pool.query(
+      "SELECT id, email FROM app_users WHERE id = $1",
+      [decoded.sub]
+    );
+    if (result.rows.length === 0) {
+      res.status(401).json({ error: "Пользователь не найден. Войдите снова." });
       return;
     }
+    const user = result.rows[0];
+    const token = makeToken(user.id, user.email);
     res.json({
-      user: data.user,
-      session: {
-        access_token: data.access_token,
-        refresh_token: data.refresh_token,
-        expires_in: data.expires_in ?? 3600,
-      },
+      user: { id: user.id, email: user.email },
+      session: { access_token: token, refresh_token: token, expires_in: JWT_EXPIRES_IN },
     });
-  } catch (e) {
-    req.log.error(e, "auth/refresh error");
-    res.status(500).json({ error: "Ошибка сервера" });
+  } catch {
+    res.status(401).json({ error: "Сессия истекла. Войдите снова." });
   }
 });
 
 // POST /api/auth/logout
-authRouter.post("/auth/logout", async (req, res) => {
-  const token = req.headers.authorization?.replace("Bearer ", "");
-  if (token) {
-    try {
-      await fetch(`${SUPABASE_REST_URL}/auth/v1/logout`, {
-        method: "POST",
-        headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": `Bearer ${token}` },
-      });
-    } catch {}
-  }
+authRouter.post("/auth/logout", async (_req, res) => {
   res.json({ ok: true });
 });
-
-function translateError(msg: string): string {
-  const m = msg.toLowerCase();
-  if (m.includes("invalid login credentials") || m.includes("invalid_credentials") || m.includes("invalid email or password")) return "Неверный email или пароль";
-  if (m.includes("email not confirmed")) return "Email не подтверждён. Проверьте почту.";
-  if (m.includes("user already registered") || m.includes("already been registered")) return "Пользователь с таким email уже существует";
-  if (m.includes("password should be at least") || m.includes("password must be at least")) return "Пароль должен быть не менее 6 символов";
-  if (m.includes("unable to validate email") || m.includes("invalid email")) return "Неверный формат email";
-  if (m.includes("rate limit") || m.includes("over_email_send_rate_limit") || m.includes("too many")) return "Слишком много попыток. Подождите немного.";
-  if (m.includes("signup is disabled")) return "Регистрация временно отключена";
-  return msg;
-}
 
 export default authRouter;
