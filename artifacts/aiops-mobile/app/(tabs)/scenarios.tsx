@@ -66,19 +66,57 @@ const READY_SCENARIOS: Scenario[] = [
   { id: "r8", name: "Финансовый дайджест", trigger: "Каждую пятницу в 18:00", action: "Отчёт по P&L за неделю", packId: "finance", enabled: false },
 ];
 
-const INTEGRATIONS: Integration[] = [
-  { id: "tg", name: "Telegram", icon: "send", category: "Мессенджеры", connected: true },
-  { id: "wa", name: "WhatsApp", icon: "message-circle", category: "Мессенджеры", connected: false },
-  { id: "gm", name: "Gmail", icon: "mail", category: "Email", connected: false },
-  { id: "gc", name: "Google Calendar", icon: "calendar", category: "Продуктивность", connected: false },
-  { id: "nt", name: "Notion", icon: "file-text", category: "Продуктивность", connected: false },
-  { id: "sl", name: "Slack", icon: "slack", category: "Мессенджеры", connected: false },
-  { id: "am", name: "AmoCRM", icon: "users", category: "CRM", connected: false },
-  { id: "bt", name: "Bitrix24", icon: "briefcase", category: "CRM", connected: false },
-  { id: "sh", name: "Shopify", icon: "shopping-bag", category: "E-commerce", connected: false },
-  { id: "gs", name: "Google Sheets", icon: "grid", category: "Данные", connected: false },
-  { id: "fb", name: "Facebook Ads", icon: "facebook", category: "Реклама", connected: false },
-  { id: "yt", name: "YouTube", icon: "youtube", category: "Соц. сети", connected: false },
+interface IntegrationApp {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  category: string;
+}
+
+const INTEGRATION_CATEGORIES = ["Все", "Мессенджеры", "CRM", "Email", "Соц. сети", "Аналитика", "E-commerce", "Задачи", "Финансы", "AI"];
+
+const ALL_INTEGRATIONS: IntegrationApp[] = [
+  { id: "tg", name: "Telegram", icon: "send", color: "#00E0FF", category: "Мессенджеры" },
+  { id: "wa", name: "WhatsApp", icon: "message-circle", color: "#25D366", category: "Мессенджеры" },
+  { id: "sl", name: "Slack", icon: "hash", color: "#4A154B", category: "Мессенджеры" },
+  { id: "vi", name: "Viber", icon: "phone", color: "#7360F2", category: "Мессенджеры" },
+  { id: "gm", name: "Gmail", icon: "mail", color: "#EA4335", category: "Email" },
+  { id: "ol", name: "Outlook", icon: "mail", color: "#0078D4", category: "Email" },
+  { id: "sm", name: "Sendgrid", icon: "send", color: "#1A82E2", category: "Email" },
+  { id: "am", name: "AmoCRM", icon: "users", color: "#00E0FF", category: "CRM" },
+  { id: "bt", name: "Bitrix24", icon: "briefcase", color: "#FF5A00", category: "CRM" },
+  { id: "sf", name: "Salesforce", icon: "cloud", color: "#00A1E0", category: "CRM" },
+  { id: "hb", name: "HubSpot", icon: "trending-up", color: "#FF7A59", category: "CRM" },
+  { id: "yt", name: "YouTube", icon: "video", color: "#FF0000", category: "Соц. сети" },
+  { id: "ig", name: "Instagram", icon: "camera", color: "#E4405F", category: "Соц. сети" },
+  { id: "fb", name: "Facebook", icon: "facebook", color: "#1877F2", category: "Соц. сети" },
+  { id: "vk", name: "VKontakte", icon: "users", color: "#0077FF", category: "Соц. сети" },
+  { id: "tw", name: "Twitter/X", icon: "twitter", color: "#000000", category: "Соц. сети" },
+  { id: "ga", name: "Google Analytics", icon: "bar-chart-2", color: "#E37400", category: "Аналитика" },
+  { id: "mi", name: "Mixpanel", icon: "pie-chart", color: "#7856FF", category: "Аналитика" },
+  { id: "am2", name: "Amplitude", icon: "activity", color: "#0174E3", category: "Аналитика" },
+  { id: "mp", name: "Metabase", icon: "database", color: "#509EE3", category: "Аналитика" },
+  { id: "sh", name: "Shopify", icon: "shopping-bag", color: "#96BF48", category: "E-commerce" },
+  { id: "wc", name: "WooCommerce", icon: "shopping-cart", color: "#96588A", category: "E-commerce" },
+  { id: "oz", name: "Ozon", icon: "package", color: "#005BFF", category: "E-commerce" },
+  { id: "wb", name: "Wildberries", icon: "tag", color: "#CB11AB", category: "E-commerce" },
+  { id: "nt", name: "Notion", icon: "file-text", color: "#000000", category: "Задачи" },
+  { id: "tr", name: "Trello", icon: "trello", color: "#0052CC", category: "Задачи" },
+  { id: "jr", name: "Jira", icon: "layers", color: "#0052CC", category: "Задачи" },
+  { id: "as", name: "Asana", icon: "check-circle", color: "#FC636B", category: "Задачи" },
+  { id: "gc", name: "Google Calendar", icon: "calendar", color: "#4285F4", category: "Задачи" },
+  { id: "gs", name: "Google Sheets", icon: "grid", color: "#0F9D58", category: "Задачи" },
+  { id: "st", name: "Stripe", icon: "credit-card", color: "#635BFF", category: "Финансы" },
+  { id: "yr", name: "ЮKassa", icon: "dollar-sign", color: "#FF6600", category: "Финансы" },
+  { id: "q", name: "QuickBooks", icon: "book", color: "#2CA01C", category: "Финансы" },
+  { id: "oa", name: "OpenAI", icon: "cpu", color: "#10A37F", category: "AI" },
+  { id: "gm2", name: "Gemini", icon: "star", color: "#4285F4", category: "AI" },
+  { id: "cl", name: "Claude", icon: "zap", color: "#CC785C", category: "AI" },
+  { id: "zp", name: "Zapier", icon: "link", color: "#FF4F00", category: "AI" },
+  { id: "mk", name: "Make.com", icon: "settings", color: "#6D00CC", category: "AI" },
+  { id: "n8", name: "n8n", icon: "git-branch", color: "#EA4B71", category: "AI" },
+  { id: "ws", name: "Webhook", icon: "anchor", color: "#00E5A0", category: "AI" },
 ];
 
 const TABS: { id: TabId; label: string }[] = [
@@ -93,9 +131,9 @@ export default function ScenariosScreen() {
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const [activeTab, setActiveTab] = useState<TabId>("ready");
   const [myScenarios, setMyScenarios] = useState<Scenario[]>([]);
-  const [integrations, setIntegrations] = useState<Integration[]>(INTEGRATIONS);
   const [selectedPack, setSelectedPack] = useState<Pack | null>(null);
   const [packScenarios, setPackScenarios] = useState<Scenario[]>([]);
+  const [activeCategory, setActiveCategory] = useState("Все");
 
   useEffect(() => {
     AsyncStorage.getItem("aiops_my_scenarios").then((d) => {
@@ -131,12 +169,9 @@ export default function ScenariosScreen() {
     saveScenarios(myScenarios.filter((s) => s.id !== id));
   };
 
-  const toggleIntegration = (id: string) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setIntegrations(integrations.map((i) => (i.id === id ? { ...i, connected: !i.connected } : i)));
-  };
-
-  const connectedCount = integrations.filter((i) => i.connected).length;
+  const filteredIntegrations = activeCategory === "Все"
+    ? ALL_INTEGRATIONS
+    : ALL_INTEGRATIONS.filter((i) => i.category === activeCategory);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -163,11 +198,6 @@ export default function ScenariosScreen() {
               {tab.id === "my" && myScenarios.length > 0 && (
                 <View style={[styles.tabBadge, { backgroundColor: activeTab === tab.id ? colors.background : colors.primary }]}>
                   <Text style={[styles.tabBadgeText, { color: activeTab === tab.id ? colors.primary : colors.background }]}>{myScenarios.length}</Text>
-                </View>
-              )}
-              {tab.id === "integrations" && (
-                <View style={[styles.tabBadge, { backgroundColor: activeTab === tab.id ? colors.background : colors.success }]}>
-                  <Text style={[styles.tabBadgeText, { color: activeTab === tab.id ? colors.success : colors.background }]}>{connectedCount}</Text>
                 </View>
               )}
             </Pressable>
@@ -251,38 +281,80 @@ export default function ScenariosScreen() {
       )}
 
       {activeTab === "integrations" && (
-        <FlatList
-          data={INTEGRATIONS}
-          keyExtractor={(i) => i.id}
-          contentContainerStyle={{ padding: 16, paddingBottom: Platform.OS === "web" ? 34 + 84 : 100, gap: 10 }}
+        <ScrollView
+          contentContainerStyle={{ paddingBottom: Platform.OS === "web" ? 34 + 84 : 100 }}
           showsVerticalScrollIndicator={false}
-          ListHeaderComponent={
-            <View style={{ marginBottom: 12 }}>
-              <Text style={[styles.sectionLabel, { color: colors.mutedForeground, fontFamily: "Inter_500Medium" }]}>
-                {connectedCount} из {INTEGRATIONS.length} подключено • 1000+ доступно
-              </Text>
-            </View>
-          }
-          renderItem={({ item }) => (
-            <View style={[styles.intCard, { backgroundColor: colors.card, borderColor: item.connected ? colors.primary + "55" : colors.border }]}>
-              <View style={[styles.intIcon, { backgroundColor: item.connected ? colors.primary + "22" : colors.secondary }]}>
-                <Feather name={item.icon as any} size={18} color={item.connected ? colors.primary : colors.mutedForeground} />
-              </View>
-              <View style={styles.intInfo}>
-                <Text style={[styles.intName, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>{item.name}</Text>
-                <Text style={[styles.intCat, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>{item.category}</Text>
-              </View>
+        >
+          {/* Hero banner */}
+          <View style={[styles.heroBanner, { backgroundColor: colors.primary + "12", borderBottomColor: colors.primary + "22" }]}>
+            <Text style={[styles.heroNum, { color: colors.primary, fontFamily: "Inter_700Bold" }]}>1 000+</Text>
+            <Text style={[styles.heroSub, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>приложений и сервисов</Text>
+            <Text style={[styles.heroDesc, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>
+              AIOps подключается к вашим любимым сервисам автоматически — через наш единый API
+            </Text>
+          </View>
+
+          {/* Category filter */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 12, gap: 8 }}
+          >
+            {INTEGRATION_CATEGORIES.map((cat) => (
               <Pressable
-                onPress={() => toggleIntegration(item.id)}
-                style={[styles.connectBtn, { backgroundColor: item.connected ? colors.success + "22" : colors.primary, borderColor: item.connected ? colors.success : colors.primary }]}
+                key={cat}
+                onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setActiveCategory(cat); }}
+                style={[styles.catChip, { backgroundColor: activeCategory === cat ? colors.primary : colors.card, borderColor: activeCategory === cat ? colors.primary : colors.border }]}
               >
-                <Text style={[styles.connectText, { color: item.connected ? colors.success : colors.background, fontFamily: "Inter_600SemiBold" }]}>
-                  {item.connected ? "Вкл" : "Подкл."}
+                <Text style={[styles.catChipText, { color: activeCategory === cat ? colors.background : colors.mutedForeground, fontFamily: activeCategory === cat ? "Inter_600SemiBold" : "Inter_400Regular" }]}>
+                  {cat}
                 </Text>
               </Pressable>
+            ))}
+          </ScrollView>
+
+          {/* App grid */}
+          <View style={styles.appGrid}>
+            {filteredIntegrations.map((app) => (
+              <View key={app.id} style={[styles.appTile, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <View style={[styles.appIcon, { backgroundColor: app.color + "22" }]}>
+                  <Feather name={app.icon as any} size={20} color={app.color} />
+                </View>
+                <Text style={[styles.appName, { color: colors.foreground, fontFamily: "Inter_500Medium" }]} numberOfLines={1}>
+                  {app.name}
+                </Text>
+                <Text style={[styles.appCat, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]} numberOfLines={1}>
+                  {app.category}
+                </Text>
+              </View>
+            ))}
+            {/* Ghost tile with +1000 */}
+            <View style={[styles.appTile, styles.moreTile, { backgroundColor: colors.primary + "12", borderColor: colors.primary + "33" }]}>
+              <Text style={[styles.moreNum, { color: colors.primary, fontFamily: "Inter_700Bold" }]}>+960</Text>
+              <Text style={[styles.moreTxt, { color: colors.primary, fontFamily: "Inter_500Medium" }]}>ещё</Text>
             </View>
-          )}
-        />
+          </View>
+
+          {/* How it works */}
+          <View style={{ paddingHorizontal: 16, marginTop: 8, gap: 10 }}>
+            <Text style={[styles.sectionLabel, { color: colors.mutedForeground, fontFamily: "Inter_500Medium", marginBottom: 4 }]}>КАК ЭТО РАБОТАЕТ</Text>
+            {[
+              { icon: "link", title: "Один API для всего", desc: "Мы подключаемся к Zapier, Make.com и n8n — у них уже 5000+ коннекторов" },
+              { icon: "zap", title: "Активируйте через сценарий", desc: "Выберите нужный пак — интеграция включается автоматически" },
+              { icon: "shield", title: "Без ввода ключей", desc: "Настройка OAuth в один клик, данные хранятся только у вас" },
+            ].map(({ icon, title, desc }) => (
+              <View key={title} style={[styles.howRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <View style={[styles.howIcon, { backgroundColor: colors.accent + "22" }]}>
+                  <Feather name={icon as any} size={16} color={colors.accent} />
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={[styles.howTitle, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>{title}</Text>
+                  <Text style={[styles.howDesc, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>{desc}</Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        </ScrollView>
       )}
 
       {/* Pack Modal */}
@@ -364,13 +436,24 @@ const styles = StyleSheet.create({
   tagText: { fontSize: 11 },
   myCardFooter: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   runsText: { fontSize: 12 },
-  intCard: { flexDirection: "row", alignItems: "center", borderRadius: 14, borderWidth: 1, padding: 12, gap: 12 },
-  intIcon: { width: 42, height: 42, borderRadius: 12, justifyContent: "center", alignItems: "center" },
-  intInfo: { flex: 1, gap: 2 },
-  intName: { fontSize: 15 },
-  intCat: { fontSize: 12 },
-  connectBtn: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 7 },
-  connectText: { fontSize: 13 },
+  heroBanner: { paddingVertical: 24, paddingHorizontal: 20, alignItems: "center", gap: 6, borderBottomWidth: 1 },
+  heroNum: { fontSize: 48, lineHeight: 52 },
+  heroSub: { fontSize: 18 },
+  heroDesc: { fontSize: 13, textAlign: "center", lineHeight: 19, marginTop: 4 },
+  catChip: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 20, borderWidth: 1 },
+  catChipText: { fontSize: 13 },
+  appGrid: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 12, gap: 10, marginBottom: 16 },
+  appTile: { width: "30%", borderRadius: 14, borderWidth: 1, padding: 12, alignItems: "center", gap: 6 },
+  appIcon: { width: 40, height: 40, borderRadius: 12, justifyContent: "center", alignItems: "center" },
+  appName: { fontSize: 12, textAlign: "center" },
+  appCat: { fontSize: 10, textAlign: "center" },
+  moreTile: { justifyContent: "center" },
+  moreNum: { fontSize: 22 },
+  moreTxt: { fontSize: 12 },
+  howRow: { flexDirection: "row", alignItems: "center", borderRadius: 14, borderWidth: 1, padding: 14, gap: 12 },
+  howIcon: { width: 36, height: 36, borderRadius: 10, justifyContent: "center", alignItems: "center" },
+  howTitle: { fontSize: 14 },
+  howDesc: { fontSize: 12, lineHeight: 17 },
   modalOverlay: { flex: 1, backgroundColor: "#00000088", justifyContent: "flex-end" },
   modalSheet: { borderRadius: 24, borderWidth: 1, padding: 20, margin: 12, gap: 16 },
   modalHeader: { flexDirection: "row", alignItems: "center", gap: 12 },
