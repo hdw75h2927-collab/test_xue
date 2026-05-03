@@ -16,17 +16,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 
-type TabId = "ready" | "my" | "integrations";
-
-interface Pack {
-  id: string;
-  name: string;
-  icon: string;
-  description: string;
-  count: number;
-  premium: boolean;
-  color: string;
-}
+type TabId = "premium" | "my" | "work" | "study";
 
 interface Scenario {
   id: string;
@@ -34,244 +24,322 @@ interface Scenario {
   trigger: string;
   action: string;
   enabled: boolean;
-  packId?: string;
-  runs?: number;
+  runs: number;
+  tab: TabId;
 }
 
-interface Integration {
-  id: string;
-  name: string;
-  icon: string;
-  category: string;
-  connected: boolean;
-}
-
-const PACKS: Pack[] = [
-  { id: "business", name: "Бизнес Premium", icon: "briefcase", description: "Лидогенерация, CRM, анализ конкурентов, автоворонки", count: 12, premium: true, color: "#7A5CFF" },
-  { id: "marketing", name: "Маркетинг", icon: "trending-up", description: "Публикации, контент, рассылки, A/B тесты", count: 8, premium: true, color: "#00E0FF" },
-  { id: "sales", name: "Продажи", icon: "dollar-sign", description: "Трекинг сделок, напоминания, отчёты по воронке", count: 7, premium: false, color: "#00E5A0" },
-  { id: "productivity", name: "Продуктивность", icon: "zap", description: "Утренние брифинги, дайджесты, тайм-трекинг", count: 6, premium: false, color: "#FFB800" },
-  { id: "social", name: "Соц. сети", icon: "share-2", description: "Постинг в Telegram, VK, Instagram, YouTube", count: 5, premium: true, color: "#FF6B6B" },
-  { id: "finance", name: "Финансы", icon: "bar-chart", description: "Мониторинг платежей, бюджет, P&L отчёты", count: 2, premium: true, color: "#00E0FF" },
+const TABS: { id: TabId; label: string; icon: string }[] = [
+  { id: "premium", label: "Premium", icon: "star" },
+  { id: "my", label: "Мои", icon: "heart" },
+  { id: "work", label: "Работа", icon: "briefcase" },
+  { id: "study", label: "Учёба", icon: "book" },
 ];
 
-const READY_SCENARIOS: Scenario[] = [
-  { id: "r1", name: "Утренний дайджест", trigger: "Каждый день в 08:00", action: "Сводка новостей + задачи дня", packId: "productivity", enabled: false },
-  { id: "r2", name: "Новый лид → Уведомление", trigger: "Сообщение в Telegram с ключевым словом", action: "Создать карточку лида + оповестить менеджера", packId: "business", enabled: false },
-  { id: "r3", name: "Публикация в Telegram", trigger: "Каждый день в 12:00", action: "Автоматически опубликовать пост", packId: "social", enabled: false },
-  { id: "r4", name: "Еженедельный отчёт", trigger: "Каждый понедельник в 09:00", action: "Сформировать и отправить отчёт", packId: "business", enabled: false },
-  { id: "r5", name: "Резервная копия данных", trigger: "Каждую ночь в 03:00", action: "Бэкап базы данных", packId: "productivity", enabled: false },
-  { id: "r6", name: "Мониторинг упоминаний", trigger: "Новое сообщение в чате", action: "Поиск ключевых слов + уведомление", packId: "marketing", enabled: false },
-  { id: "r7", name: "Сделка закрыта", trigger: "Статус сделки изменился", action: "Поздравление команды + обновление CRM", packId: "sales", enabled: false },
-  { id: "r8", name: "Финансовый дайджест", trigger: "Каждую пятницу в 18:00", action: "Отчёт по P&L за неделю", packId: "finance", enabled: false },
+const PREMIUM_SCENARIOS: Omit<Scenario, "enabled" | "runs">[] = [
+  { id: "p1", tab: "premium", name: "Лидогенерация через Telegram", trigger: "Новое сообщение с ключевым словом", action: "Создать карточку лида в CRM" },
+  { id: "p2", tab: "premium", name: "Автоответ на заявки", trigger: "Входящее сообщение 24/7", action: "Отправить приветственный скрипт" },
+  { id: "p3", tab: "premium", name: "Еженедельный P&L отчёт", trigger: "Каждую пятницу в 18:00", action: "Сформировать и отправить отчёт" },
+  { id: "p4", tab: "premium", name: "Мониторинг конкурентов", trigger: "Каждый день в 09:00", action: "Проанализировать цены и спецпредложения" },
+  { id: "p5", tab: "premium", name: "Прогревающая email-серия", trigger: "Новый подписчик", action: "Запустить 5-дневную серию писем" },
+  { id: "p6", tab: "premium", name: "Уведомление о новой заявке", trigger: "Форма заполнена на сайте", action: "Уведомить менеджера в Telegram" },
+  { id: "p7", tab: "premium", name: "Анализ тональности отзывов", trigger: "Новый отзыв на платформе", action: "AI-классификация + уведомление" },
+  { id: "p8", tab: "premium", name: "Автогенерация КП", trigger: "Запрос от клиента", action: "Сгенерировать коммерческое предложение" },
+  { id: "p9", tab: "premium", name: "Напоминание о неотвеченных заявках", trigger: "Заявка без ответа 24ч", action: "Уведомить ответственного менеджера" },
+  { id: "p10", tab: "premium", name: "Сегментация базы клиентов", trigger: "Каждое воскресенье в 00:00", action: "AI-группировка по поведению" },
+  { id: "p11", tab: "premium", name: "Автопубликация кейсов", trigger: "Каждый вторник в 12:00", action: "Опубликовать кейс в соцсетях" },
+  { id: "p12", tab: "premium", name: "Мониторинг упоминаний бренда", trigger: "Любое упоминание в сети", action: "Уведомление + реестр упоминаний" },
+  { id: "p13", tab: "premium", name: "Сводка продаж за день", trigger: "Каждый день в 20:00", action: "Краткий отчёт по выручке" },
+  { id: "p14", tab: "premium", name: "Уведомление об оплате", trigger: "Платёж поступил", action: "Поздравление клиенту + запись в CRM" },
+  { id: "p15", tab: "premium", name: "Контроль дедлайнов сделок", trigger: "Сделка без активности 3 дня", action: "Напомнить менеджеру и клиенту" },
+  { id: "p16", tab: "premium", name: "Отчёт для инвестора", trigger: "1-е число месяца", action: "Сформировать инвест-дайджест" },
+  { id: "p17", tab: "premium", name: "Парсинг вакансий конкурентов", trigger: "Каждый понедельник в 08:00", action: "Анализ трендов найма конкурентов" },
+  { id: "p18", tab: "premium", name: "Прогноз выручки на месяц", trigger: "15-е число месяца", action: "AI-прогноз на основе воронки" },
+  { id: "p19", tab: "premium", name: "Напоминание о встрече", trigger: "За 1 час до встречи", action: "Отправить напоминание участникам" },
+  { id: "p20", tab: "premium", name: "Онбординг новых клиентов", trigger: "Новый клиент в CRM", action: "Запустить 7-дневную серию обучения" },
+  { id: "p21", tab: "premium", name: "Мониторинг NPS", trigger: "30 дней с покупки", action: "Отправить NPS-опрос" },
+  { id: "p22", tab: "premium", name: "Эскалация тикетов поддержки", trigger: "Тикет открыт более 48ч", action: "Передать тикет старшему менеджеру" },
+  { id: "p23", tab: "premium", name: "Генерация описаний продуктов", trigger: "Новый товар добавлен", action: "AI-генерация SEO-описания" },
+  { id: "p24", tab: "premium", name: "Сводка активности команды", trigger: "Каждую пятницу в 17:00", action: "Краткий командный отчёт" },
+  { id: "p25", tab: "premium", name: "Анализ воронки продаж", trigger: "Каждый понедельник", action: "Визуализация узких мест воронки" },
+  { id: "p26", tab: "premium", name: "Автоматизация счетов-фактур", trigger: "Заказ подтверждён", action: "Выставить счёт и отправить клиенту" },
+  { id: "p27", tab: "premium", name: "Контроль KPI сотрудников", trigger: "Конец рабочей недели", action: "Сравнить показатели с планом" },
+  { id: "p28", tab: "premium", name: "CEO-брифинг", trigger: "Каждый день в 08:00", action: "Дайджест ключевых метрик для CEO" },
+  { id: "p29", tab: "premium", name: "Follow-up после встречи", trigger: "Встреча завершена", action: "Автоматически отправить summary" },
+  { id: "p30", tab: "premium", name: "Мониторинг позиций в поиске", trigger: "Каждую среду", action: "Отчёт по SEO-позициям" },
+  { id: "p31", tab: "premium", name: "Генерация постов для соцсетей", trigger: "Каждый день в 10:00", action: "Создать контент-план на неделю" },
+  { id: "p32", tab: "premium", name: "Напоминание о продлении подписки", trigger: "За 7 дней до истечения", action: "Письмо + скидка клиенту" },
+  { id: "p33", tab: "premium", name: "Создание задач из почты", trigger: "Новое письмо с задачей", action: "Создать задачу в Jira / Notion" },
+  { id: "p34", tab: "premium", name: "Сводка рекламных кампаний", trigger: "Каждый день в 09:00", action: "Отчёт по расходам и конверсиям" },
+  { id: "p35", tab: "premium", name: "Экспорт данных в Sheets", trigger: "Конец месяца", action: "Выгрузить аналитику в Google Sheets" },
+  { id: "p36", tab: "premium", name: "Автоответ в нерабочее время", trigger: "Сообщение после 19:00", action: "Шаблонный ответ + запись в очередь" },
+  { id: "p37", tab: "premium", name: "Уведомление при превышении бюджета", trigger: "Расход >80% бюджета", action: "Алерт маркетологу + пауза рекламы" },
+  { id: "p38", tab: "premium", name: "Сегментация по активности", trigger: "Каждое воскресенье", action: "Разделить базу: активные / спящие" },
+  { id: "p39", tab: "premium", name: "Сделка закрыта — праздник", trigger: "Статус сделки = Закрыта", action: "Поздравить команду в Telegram" },
+  { id: "p40", tab: "premium", name: "Автоматический A/B тест", trigger: "Новая кампания запущена", action: "Распределить трафик 50/50" },
 ];
 
-interface IntegrationApp {
-  id: string;
-  name: string;
-  icon: string;
-  color: string;
-  category: string;
-}
-
-const INTEGRATION_CATEGORIES = ["Все", "Мессенджеры", "CRM", "Email", "Соц. сети", "Аналитика", "E-commerce", "Задачи", "Финансы", "AI"];
-
-const ALL_INTEGRATIONS: IntegrationApp[] = [
-  { id: "tg", name: "Telegram", icon: "send", color: "#00E0FF", category: "Мессенджеры" },
-  { id: "wa", name: "WhatsApp", icon: "message-circle", color: "#25D366", category: "Мессенджеры" },
-  { id: "sl", name: "Slack", icon: "hash", color: "#4A154B", category: "Мессенджеры" },
-  { id: "vi", name: "Viber", icon: "phone", color: "#7360F2", category: "Мессенджеры" },
-  { id: "gm", name: "Gmail", icon: "mail", color: "#EA4335", category: "Email" },
-  { id: "ol", name: "Outlook", icon: "mail", color: "#0078D4", category: "Email" },
-  { id: "sm", name: "Sendgrid", icon: "send", color: "#1A82E2", category: "Email" },
-  { id: "am", name: "AmoCRM", icon: "users", color: "#00E0FF", category: "CRM" },
-  { id: "bt", name: "Bitrix24", icon: "briefcase", color: "#FF5A00", category: "CRM" },
-  { id: "sf", name: "Salesforce", icon: "cloud", color: "#00A1E0", category: "CRM" },
-  { id: "hb", name: "HubSpot", icon: "trending-up", color: "#FF7A59", category: "CRM" },
-  { id: "yt", name: "YouTube", icon: "video", color: "#FF0000", category: "Соц. сети" },
-  { id: "ig", name: "Instagram", icon: "camera", color: "#E4405F", category: "Соц. сети" },
-  { id: "fb", name: "Facebook", icon: "facebook", color: "#1877F2", category: "Соц. сети" },
-  { id: "vk", name: "VKontakte", icon: "users", color: "#0077FF", category: "Соц. сети" },
-  { id: "tw", name: "Twitter/X", icon: "twitter", color: "#000000", category: "Соц. сети" },
-  { id: "ga", name: "Google Analytics", icon: "bar-chart-2", color: "#E37400", category: "Аналитика" },
-  { id: "mi", name: "Mixpanel", icon: "pie-chart", color: "#7856FF", category: "Аналитика" },
-  { id: "am2", name: "Amplitude", icon: "activity", color: "#0174E3", category: "Аналитика" },
-  { id: "mp", name: "Metabase", icon: "database", color: "#509EE3", category: "Аналитика" },
-  { id: "sh", name: "Shopify", icon: "shopping-bag", color: "#96BF48", category: "E-commerce" },
-  { id: "wc", name: "WooCommerce", icon: "shopping-cart", color: "#96588A", category: "E-commerce" },
-  { id: "oz", name: "Ozon", icon: "package", color: "#005BFF", category: "E-commerce" },
-  { id: "wb", name: "Wildberries", icon: "tag", color: "#CB11AB", category: "E-commerce" },
-  { id: "nt", name: "Notion", icon: "file-text", color: "#000000", category: "Задачи" },
-  { id: "tr", name: "Trello", icon: "trello", color: "#0052CC", category: "Задачи" },
-  { id: "jr", name: "Jira", icon: "layers", color: "#0052CC", category: "Задачи" },
-  { id: "as", name: "Asana", icon: "check-circle", color: "#FC636B", category: "Задачи" },
-  { id: "gc", name: "Google Calendar", icon: "calendar", color: "#4285F4", category: "Задачи" },
-  { id: "gs", name: "Google Sheets", icon: "grid", color: "#0F9D58", category: "Задачи" },
-  { id: "st", name: "Stripe", icon: "credit-card", color: "#635BFF", category: "Финансы" },
-  { id: "yr", name: "ЮKassa", icon: "dollar-sign", color: "#FF6600", category: "Финансы" },
-  { id: "q", name: "QuickBooks", icon: "book", color: "#2CA01C", category: "Финансы" },
-  { id: "oa", name: "OpenAI", icon: "cpu", color: "#10A37F", category: "AI" },
-  { id: "gm2", name: "Gemini", icon: "star", color: "#4285F4", category: "AI" },
-  { id: "cl", name: "Claude", icon: "zap", color: "#CC785C", category: "AI" },
-  { id: "zp", name: "Zapier", icon: "link", color: "#FF4F00", category: "AI" },
-  { id: "mk", name: "Make.com", icon: "settings", color: "#6D00CC", category: "AI" },
-  { id: "n8", name: "n8n", icon: "git-branch", color: "#EA4B71", category: "AI" },
-  { id: "ws", name: "Webhook", icon: "anchor", color: "#00E5A0", category: "AI" },
+const WORK_SCENARIOS: Omit<Scenario, "enabled" | "runs">[] = [
+  { id: "w1", tab: "work", name: "Утренний дайджест задач", trigger: "Каждый день в 08:00", action: "Сводка задач на день из Jira / Notion" },
+  { id: "w2", tab: "work", name: "Напоминание о митинге", trigger: "За 10 минут до встречи", action: "Пуш-уведомление с повесткой" },
+  { id: "w3", tab: "work", name: "Задачи из письма", trigger: "Новое письмо с [@tasks]", action: "Создать задачи в Trello / Notion" },
+  { id: "w4", tab: "work", name: "Ежедневный стендап", trigger: "Каждый день в 09:30", action: "Запросить апдейты у команды в Telegram" },
+  { id: "w5", tab: "work", name: "Напоминание о дедлайне", trigger: "За 24 часа до срока", action: "Уведомить ответственного" },
+  { id: "w6", tab: "work", name: "Итоги дня", trigger: "Каждый день в 18:30", action: "Сводка выполненных задач" },
+  { id: "w7", tab: "work", name: "Уведомление о новом PR", trigger: "Pull Request открыт", action: "Сообщить команде в Telegram" },
+  { id: "w8", tab: "work", name: "Задача при упоминании", trigger: "Упоминание в комментарии", action: "Создать задачу автоматически" },
+  { id: "w9", tab: "work", name: "Трекинг рабочего времени", trigger: "Начало работы", action: "Запустить таймер, записать в журнал" },
+  { id: "w10", tab: "work", name: "Еженедельная сводка по Jira", trigger: "Каждый понедельник в 09:00", action: "Отчёт: выполнено / в работе / заблокировано" },
+  { id: "w11", tab: "work", name: "Сбой CI/CD", trigger: "Сборка упала", action: "Уведомить команду + создать задачу" },
+  { id: "w12", tab: "work", name: "Отчёт о деплое", trigger: "Деплой завершён", action: "Сообщить в чат + записать версию" },
+  { id: "w13", tab: "work", name: "Напоминание о Code Review", trigger: "PR открыт более 4 часов", action: "Напомнить ревьюеру" },
+  { id: "w14", tab: "work", name: "Мониторинг доступности", trigger: "Сервис недоступен", action: "Алерт команде + создать incident" },
+  { id: "w15", tab: "work", name: "Генерация Release Notes", trigger: "Тег создан в репозитории", action: "AI-генерация заметок о выпуске" },
+  { id: "w16", tab: "work", name: "Алерт по ошибкам", trigger: "Error rate > 1%", action: "Уведомить дежурного разработчика" },
+  { id: "w17", tab: "work", name: "Ежедневные метрики", trigger: "Каждый день в 09:00", action: "Отчёт по DAU / MAU / ошибкам" },
+  { id: "w18", tab: "work", name: "Сортировка почты", trigger: "Новое письмо", action: "AI-классификация по категориям" },
+  { id: "w19", tab: "work", name: "Напоминание о заполнении отчёта", trigger: "Каждую пятницу в 16:00", action: "Напомнить сотрудникам" },
+  { id: "w20", tab: "work", name: "Синхронизация задач", trigger: "Задача обновлена в Jira", action: "Обновить в Notion и Trello" },
+  { id: "w21", tab: "work", name: "Уведомление о новом баге", trigger: "Баг создан в трекере", action: "Уведомить команду + назначить приоритет" },
+  { id: "w22", tab: "work", name: "Генерация технического задания", trigger: "Запрос от продукт-менеджера", action: "AI-генерация ТЗ на основе описания" },
+  { id: "w23", tab: "work", name: "Проверка качества кода", trigger: "Коммит отправлен", action: "Запустить линтер + отчёт" },
+  { id: "w24", tab: "work", name: "Напоминание о документации", trigger: "Feature флаг активирован", action: "Создать задачу на документирование" },
+  { id: "w25", tab: "work", name: "Сводка по открытым тикетам", trigger: "Каждый день в 10:00", action: "Топ-5 самых старых тикетов" },
+  { id: "w26", tab: "work", name: "Уведомление о завершении сборки", trigger: "Build завершён", action: "Сообщить в Slack / Telegram" },
+  { id: "w27", tab: "work", name: "Задача из Slack", trigger: "Сообщение с 🔖 реакцией", action: "Создать задачу в Jira" },
+  { id: "w28", tab: "work", name: "Трекинг изменений конфига", trigger: "Конфиг изменён", action: "Записать в журнал + уведомить" },
+  { id: "w29", tab: "work", name: "Напоминание о ретроспективе", trigger: "Конец спринта", action: "Собрать фидбек от команды" },
+  { id: "w30", tab: "work", name: "Генерация Changelog", trigger: "Релиз подготовлен", action: "AI-составление списка изменений" },
+  { id: "w31", tab: "work", name: "Уведомление о комментарии в PR", trigger: "Новый комментарий", action: "Уведомить автора PR" },
+  { id: "w32", tab: "work", name: "Мониторинг производительности API", trigger: "P95 латентность > 500мс", action: "Алерт инфраструктурной команде" },
+  { id: "w33", tab: "work", name: "Архивация старых задач", trigger: "Задача не трогалась 30 дней", action: "Переместить в архив автоматически" },
+  { id: "w34", tab: "work", name: "Напоминание о планировании спринта", trigger: "За день до начала спринта", action: "Собрать команду на планирование" },
+  { id: "w35", tab: "work", name: "Технический долг", trigger: "Каждый понедельник", action: "Отчёт по нерешённым tech-debt задачам" },
+  { id: "w36", tab: "work", name: "Истечение SSL-сертификата", trigger: "За 30 дней до истечения", action: "Уведомить DevOps-команду" },
+  { id: "w37", tab: "work", name: "Генерация тест-кейсов", trigger: "Новая задача создана", action: "AI-генерация тест-кейсов" },
+  { id: "w38", tab: "work", name: "Напоминание о резервном копировании", trigger: "Каждое воскресенье в 02:00", action: "Запустить бэкап + уведомить о статусе" },
+  { id: "w39", tab: "work", name: "Мониторинг использования ресурсов", trigger: "CPU / RAM > 85%", action: "Алерт + автомасштабирование" },
+  { id: "w40", tab: "work", name: "Еженедельный отчёт безопасности", trigger: "Каждый понедельник в 08:00", action: "Сводка уязвимостей и инцидентов" },
 ];
 
-const TABS: { id: TabId; label: string }[] = [
-  { id: "ready", label: "Паки" },
-  { id: "my", label: "Мои" },
-  { id: "integrations", label: "Интеграции" },
+const STUDY_SCENARIOS: Omit<Scenario, "enabled" | "runs">[] = [
+  { id: "s1", tab: "study", name: "Ежедневное напоминание об учёбе", trigger: "Каждый день в 19:00", action: "Уведомление с планом занятий" },
+  { id: "s2", tab: "study", name: "Флэш-карточки по теме", trigger: "По запросу", action: "Генерация 10 карточек AI" },
+  { id: "s3", tab: "study", name: "Краткое изложение статьи", trigger: "Ссылка отправлена в чат", action: "AI-краткое изложение за 30 сек" },
+  { id: "s4", tab: "study", name: "Напоминание о дедлайне сдачи", trigger: "За 3 дня до срока", action: "Пуш + создать задачи на подготовку" },
+  { id: "s5", tab: "study", name: "Персональный план обучения", trigger: "Новая цель создана", action: "AI генерирует 30-дневный план" },
+  { id: "s6", tab: "study", name: "Тест по пройденному материалу", trigger: "После завершения темы", action: "5 вопросов для самопроверки" },
+  { id: "s7", tab: "study", name: "Дайджест новостей по теме", trigger: "Каждое утро в 08:00", action: "Топ-5 публикаций по области интересов" },
+  { id: "s8", tab: "study", name: "Интервальное повторение", trigger: "По расписанию Anki", action: "Напоминание о повторении тем" },
+  { id: "s9", tab: "study", name: "Объяснение сложной темы", trigger: "По запросу", action: "AI объясняет простыми словами" },
+  { id: "s10", tab: "study", name: "Прогресс обучения", trigger: "Каждое воскресенье", action: "Сводка: пройдено / осталось" },
+  { id: "s11", tab: "study", name: "Напоминание о вебинаре", trigger: "За 30 минут до начала", action: "Уведомление + ссылка" },
+  { id: "s12", tab: "study", name: "Вопросы для самопроверки", trigger: "После прочтения главы", action: "AI генерирует 5 вопросов" },
+  { id: "s13", tab: "study", name: "Поиск материалов по теме", trigger: "По запросу", action: "AI ищет лучшие источники" },
+  { id: "s14", tab: "study", name: "Конспект лекции", trigger: "Видео / аудио загружено", action: "AI создаёт структурированный конспект" },
+  { id: "s15", tab: "study", name: "Перевод и объяснение термина", trigger: "Термин отправлен в чат", action: "AI объясняет + примеры" },
+  { id: "s16", tab: "study", name: "Дедлайн домашнего задания", trigger: "За 2 часа до срока", action: "Финальное напоминание" },
+  { id: "s17", tab: "study", name: "Генерация плана эссе", trigger: "Тема эссе введена", action: "AI создаёт структуру + тезисы" },
+  { id: "s18", tab: "study", name: "Новые курсы по теме", trigger: "Каждую неделю", action: "Мониторинг Coursera / Udemy" },
+  { id: "s19", tab: "study", name: "Напоминание об экзамене", trigger: "За 7 дней до экзамена", action: "Создать план подготовки" },
+  { id: "s20", tab: "study", name: "Создание ментальной карты", trigger: "По запросу", action: "AI строит mind-map по теме" },
+  { id: "s21", tab: "study", name: "Список литературы", trigger: "Тема исследования введена", action: "AI генерирует библиографию" },
+  { id: "s22", tab: "study", name: "Напоминание о групповом проекте", trigger: "За 5 дней до дедлайна", action: "Уведомить всех участников" },
+  { id: "s23", tab: "study", name: "Краткий пересказ книги", trigger: "Название книги в чат", action: "AI: ключевые идеи за 5 минут" },
+  { id: "s24", tab: "study", name: "Практические примеры", trigger: "По запросу", action: "AI подбирает реальные кейсы" },
+  { id: "s25", tab: "study", name: "Новые статьи по теме", trigger: "Каждый день в 07:00", action: "Мониторинг arXiv / Habr" },
+  { id: "s26", tab: "study", name: "Напоминание о конференции", trigger: "За 1 день до начала", action: "Повестка + ссылка" },
+  { id: "s27", tab: "study", name: "Практические задания", trigger: "После теоретического блока", action: "AI генерирует 3 задачи" },
+  { id: "s28", tab: "study", name: "Анализ ошибок", trigger: "Тест пройден", action: "AI объясняет где ошибся и почему" },
+  { id: "s29", tab: "study", name: "Поиск ментора", trigger: "Запрос на ментора", action: "Поиск в LinkedIn / Reddit" },
+  { id: "s30", tab: "study", name: "Напоминание о дискуссии", trigger: "Обсуждение запланировано", action: "За 15 мин до начала" },
+  { id: "s31", tab: "study", name: "Словарь терминов", trigger: "Новая тема начата", action: "AI создаёт глоссарий ключевых понятий" },
+  { id: "s32", tab: "study", name: "YouTube-каналы по теме", trigger: "По запросу", action: "AI рекомендует топ-5 каналов" },
+  { id: "s33", tab: "study", name: "Напоминание о подкасте", trigger: "Каждую среду в 20:00", action: "Ссылка на обновлённый подкаст" },
+  { id: "s34", tab: "study", name: "Кейсы для практики", trigger: "Раз в неделю", action: "AI подбирает реальные бизнес-кейсы" },
+  { id: "s35", tab: "study", name: "Стипендии и гранты", trigger: "Каждый месяц", action: "Мониторинг открытых конкурсов" },
+  { id: "s36", tab: "study", name: "Саморефлексия недели", trigger: "Каждое воскресенье в 21:00", action: "Вопросы для анализа прогресса" },
+  { id: "s37", tab: "study", name: "Резюме по теме", trigger: "Тема изучена", action: "AI создаёт одностраничное резюме" },
+  { id: "s38", tab: "study", name: "Открытые курсы", trigger: "По запросу", action: "Поиск бесплатных курсов на платформах" },
+  { id: "s39", tab: "study", name: "Анализ прогресса за неделю", trigger: "Каждое воскресенье в 20:00", action: "Сводка: часов / тем / результатов" },
+  { id: "s40", tab: "study", name: "План чтения на месяц", trigger: "1-е число месяца", action: "AI составляет список книг" },
 ];
+
+const ALL_CATALOG = [...PREMIUM_SCENARIOS, ...WORK_SCENARIOS, ...STUDY_SCENARIOS];
+
+const TAB_COLORS: Record<TabId, string> = {
+  premium: "#00E0FF",
+  my: "#7A5CFF",
+  work: "#00E5A0",
+  study: "#FFB800",
+};
 
 export default function ScenariosScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
-  const [activeTab, setActiveTab] = useState<TabId>("ready");
+  const [activeTab, setActiveTab] = useState<TabId>("premium");
   const [myScenarios, setMyScenarios] = useState<Scenario[]>([]);
-  const [selectedPack, setSelectedPack] = useState<Pack | null>(null);
-  const [packScenarios, setPackScenarios] = useState<Scenario[]>([]);
-  const [activeCategory, setActiveCategory] = useState("Все");
+  const [selectedScenario, setSelectedScenario] = useState<Omit<Scenario, "enabled" | "runs"> | null>(null);
+  const [searchText, setSearchText] = useState("");
 
   useEffect(() => {
-    AsyncStorage.getItem("aiops_my_scenarios").then((d) => {
+    AsyncStorage.getItem("aiops_scenarios_v2").then((d) => {
       if (d) setMyScenarios(JSON.parse(d));
     });
   }, []);
 
-  const saveScenarios = (list: Scenario[]) => {
+  const save = (list: Scenario[]) => {
     setMyScenarios(list);
-    AsyncStorage.setItem("aiops_my_scenarios", JSON.stringify(list));
+    AsyncStorage.setItem("aiops_scenarios_v2", JSON.stringify(list));
   };
 
-  const openPack = (pack: Pack) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setSelectedPack(pack);
-    setPackScenarios(READY_SCENARIOS.filter((s) => s.packId === pack.id));
-  };
-
-  const addScenario = (s: Scenario) => {
+  const addToMy = (s: Omit<Scenario, "enabled" | "runs">) => {
+    if (myScenarios.find((m) => m.id === s.id)) {
+      setSelectedScenario(null);
+      return;
+    }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    const ns: Scenario = { ...s, id: Date.now().toString(), enabled: true, runs: 0 };
-    saveScenarios([ns, ...myScenarios]);
-    setSelectedPack(null);
+    const ns: Scenario = { ...s, id: s.id + "_" + Date.now(), enabled: true, runs: 0 };
+    save([ns, ...myScenarios]);
+    setSelectedScenario(null);
   };
 
-  const toggleScenario = (id: string) => {
+  const toggle = (id: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    saveScenarios(myScenarios.map((s) => (s.id === id ? { ...s, enabled: !s.enabled } : s)));
+    save(myScenarios.map((s) => (s.id === id ? { ...s, enabled: !s.enabled } : s)));
   };
 
-  const deleteScenario = (id: string) => {
+  const remove = (id: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    saveScenarios(myScenarios.filter((s) => s.id !== id));
+    save(myScenarios.filter((s) => s.id !== id));
   };
 
-  const filteredIntegrations = activeCategory === "Все"
-    ? ALL_INTEGRATIONS
-    : ALL_INTEGRATIONS.filter((i) => i.category === activeCategory);
+  const catalogForTab = (tab: TabId) => {
+    const source = tab === "premium" ? PREMIUM_SCENARIOS : tab === "work" ? WORK_SCENARIOS : STUDY_SCENARIOS;
+    if (!searchText) return source;
+    return source.filter((s) => s.name.toLowerCase().includes(searchText.toLowerCase()));
+  };
+
+  const accentColor = TAB_COLORS[activeTab];
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       {/* Header */}
-      <View style={{ paddingTop: topPad + 16, paddingHorizontal: 16, paddingBottom: 12, backgroundColor: colors.background }}>
+      <View style={{ paddingTop: topPad + 12, paddingHorizontal: 16, paddingBottom: 10, backgroundColor: colors.background }}>
         <View style={styles.headerRow}>
           <Text style={[styles.title, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>Сценарии</Text>
-          <View style={[styles.integrBadge, { backgroundColor: colors.primary + "22" }]}>
-            <Feather name="link" size={12} color={colors.primary} />
-            <Text style={[styles.integrText, { color: colors.primary, fontFamily: "Inter_600SemiBold" }]}>1000+ интеграций</Text>
+          <View style={[styles.countBadge, { backgroundColor: colors.primary + "22" }]}>
+            <Text style={[styles.countText, { color: colors.primary, fontFamily: "Inter_600SemiBold" }]}>120 автоматизаций</Text>
           </View>
         </View>
+
         {/* Tabs */}
-        <View style={[styles.tabBar, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          {TABS.map((tab) => (
-            <Pressable
-              key={tab.id}
-              onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setActiveTab(tab.id); }}
-              style={[styles.tab, activeTab === tab.id && { backgroundColor: colors.primary }]}
-            >
-              <Text style={[styles.tabText, { color: activeTab === tab.id ? colors.background : colors.mutedForeground, fontFamily: activeTab === tab.id ? "Inter_600SemiBold" : "Inter_400Regular" }]}>
-                {tab.label}
-              </Text>
-              {tab.id === "my" && myScenarios.length > 0 && (
-                <View style={[styles.tabBadge, { backgroundColor: activeTab === tab.id ? colors.background : colors.primary }]}>
-                  <Text style={[styles.tabBadgeText, { color: activeTab === tab.id ? colors.primary : colors.background }]}>{myScenarios.length}</Text>
-                </View>
-              )}
-            </Pressable>
-          ))}
-        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+          {TABS.map((tab) => {
+            const color = TAB_COLORS[tab.id];
+            const isActive = activeTab === tab.id;
+            return (
+              <Pressable
+                key={tab.id}
+                onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setActiveTab(tab.id); }}
+                style={[styles.tab, {
+                  backgroundColor: isActive ? color : colors.card,
+                  borderColor: isActive ? color : colors.border,
+                }]}
+              >
+                <Feather name={tab.icon as any} size={13} color={isActive ? "#000" : colors.mutedForeground} />
+                <Text style={[styles.tabText, { color: isActive ? "#000" : colors.mutedForeground, fontFamily: isActive ? "Inter_700Bold" : "Inter_400Regular" }]}>
+                  {tab.label}
+                </Text>
+                {tab.id === "my" && myScenarios.length > 0 && (
+                  <View style={[styles.tabCount, { backgroundColor: isActive ? "#00000033" : colors.accent }]}>
+                    <Text style={[styles.tabCountText, { color: isActive ? "#000" : "#fff" }]}>{myScenarios.length}</Text>
+                  </View>
+                )}
+              </Pressable>
+            );
+          })}
+        </ScrollView>
       </View>
 
-      {/* Content */}
-      {activeTab === "ready" && (
-        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: Platform.OS === "web" ? 34 + 84 : 100, gap: 12 }} showsVerticalScrollIndicator={false}>
-          <Text style={[styles.sectionLabel, { color: colors.mutedForeground, fontFamily: "Inter_500Medium" }]}>
-            40 готовых сценариев в 6 паках
-          </Text>
-          {PACKS.map((pack) => (
-            <Pressable key={pack.id} onPress={() => openPack(pack)} style={[styles.packCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              <View style={[styles.packIcon, { backgroundColor: pack.color + "22" }]}>
-                <Feather name={pack.icon as any} size={22} color={pack.color} />
-              </View>
-              <View style={styles.packInfo}>
-                <View style={styles.packTitleRow}>
-                  <Text style={[styles.packName, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>{pack.name}</Text>
-                  {pack.premium && (
-                    <View style={[styles.premBadge, { backgroundColor: pack.color + "22" }]}>
-                      <Text style={[styles.premText, { color: pack.color, fontFamily: "Inter_700Bold" }]}>PRO</Text>
-                    </View>
-                  )}
+      {/* Catalog tabs */}
+      {activeTab !== "my" && (
+        <FlatList
+          data={catalogForTab(activeTab)}
+          keyExtractor={(i) => i.id}
+          contentContainerStyle={{ padding: 14, paddingBottom: Platform.OS === "web" ? 34 + 84 : 100, gap: 10 }}
+          showsVerticalScrollIndicator={false}
+          ListHeaderComponent={
+            <View style={{ marginBottom: 4 }}>
+              <Text style={[styles.subtitle, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>
+                {activeTab === "premium" ? "40 бизнес-автоматизаций • Premium" : activeTab === "work" ? "40 рабочих сценариев" : "40 учебных сценариев"}
+              </Text>
+            </View>
+          }
+          renderItem={({ item }) => (
+            <Pressable
+              onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setSelectedScenario(item); }}
+              style={[styles.catalogCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+            >
+              <View style={[styles.cardDot, { backgroundColor: accentColor }]} />
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={[styles.cardName, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>{item.name}</Text>
+                <View style={styles.triggerRow}>
+                  <Feather name="zap" size={10} color={colors.mutedForeground} />
+                  <Text style={[styles.triggerText, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]} numberOfLines={1}>{item.trigger}</Text>
                 </View>
-                <Text style={[styles.packDesc, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]} numberOfLines={2}>{pack.description}</Text>
-                <Text style={[styles.packCount, { color: pack.color, fontFamily: "Inter_500Medium" }]}>{pack.count} сценариев</Text>
               </View>
-              <Feather name="chevron-right" size={18} color={colors.mutedForeground} />
+              <Pressable
+                onPress={() => addToMy(item)}
+                style={[styles.addBtn, { backgroundColor: accentColor + "22", borderColor: accentColor + "55" }]}
+              >
+                <Feather name="plus" size={15} color={accentColor} />
+              </Pressable>
             </Pressable>
-          ))}
-        </ScrollView>
+          )}
+        />
       )}
 
+      {/* My tab */}
       {activeTab === "my" && (
         <FlatList
           data={myScenarios}
           keyExtractor={(i) => i.id}
-          contentContainerStyle={{ padding: 16, paddingBottom: Platform.OS === "web" ? 34 + 84 : 100, gap: 12, flexGrow: 1 }}
+          contentContainerStyle={{ padding: 14, paddingBottom: Platform.OS === "web" ? 34 + 84 : 100, gap: 10, flexGrow: 1 }}
           showsVerticalScrollIndicator={false}
           ListEmptyComponent={
             <View style={styles.empty}>
-              <Feather name="zap" size={44} color={colors.mutedForeground} />
+              <View style={[styles.emptyIcon, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <Feather name="zap" size={32} color={colors.mutedForeground} />
+              </View>
               <Text style={[styles.emptyTitle, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>Нет активных сценариев</Text>
-              <Text style={[styles.emptyText, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>Выберите готовый пак или создайте свой сценарий</Text>
-              <Pressable onPress={() => setActiveTab("ready")} style={[styles.emptyBtn, { backgroundColor: colors.primary }]}>
-                <Text style={[styles.emptyBtnText, { color: colors.background, fontFamily: "Inter_600SemiBold" }]}>Открыть паки</Text>
+              <Text style={[styles.emptyText, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>Добавьте из Premium, Работа или Учёба</Text>
+              <Pressable onPress={() => setActiveTab("premium")} style={[styles.emptyBtn, { backgroundColor: colors.primary }]}>
+                <Feather name="star" size={14} color="#000" />
+                <Text style={[styles.emptyBtnText, { color: "#000", fontFamily: "Inter_700Bold" }]}>Открыть Premium</Text>
               </Pressable>
             </View>
           }
           renderItem={({ item }) => (
-            <View style={[styles.myCard, { backgroundColor: colors.card, borderColor: item.enabled ? colors.primary + "55" : colors.border }]}>
+            <View style={[styles.myCard, { backgroundColor: colors.card, borderColor: item.enabled ? TAB_COLORS[item.tab] + "55" : colors.border }]}>
               <View style={styles.myCardTop}>
-                <View style={[styles.activeDot, { backgroundColor: item.enabled ? colors.success : colors.mutedForeground }]} />
-                <Text style={[styles.myCardName, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]} numberOfLines={1}>{item.name}</Text>
-                <TouchableOpacity onPress={() => toggleScenario(item.id)} style={[styles.toggle, { backgroundColor: item.enabled ? colors.primary + "33" : colors.secondary }]}>
-                  <View style={[styles.toggleKnob, { backgroundColor: item.enabled ? colors.primary : colors.mutedForeground, transform: [{ translateX: item.enabled ? 18 : 0 }] }]} />
+                <View style={[styles.myTabDot, { backgroundColor: TAB_COLORS[item.tab] }]} />
+                <Text style={[styles.cardName, { color: colors.foreground, fontFamily: "Inter_600SemiBold", flex: 1 }]} numberOfLines={1}>{item.name}</Text>
+                <TouchableOpacity onPress={() => toggle(item.id)} style={[styles.toggle, { backgroundColor: item.enabled ? TAB_COLORS[item.tab] + "33" : colors.secondary }]}>
+                  <View style={[styles.toggleKnob, { backgroundColor: item.enabled ? TAB_COLORS[item.tab] : colors.mutedForeground, transform: [{ translateX: item.enabled ? 18 : 0 }] }]} />
                 </TouchableOpacity>
               </View>
-              <View style={[styles.tagRow]}>
-                <View style={[styles.tag, { backgroundColor: colors.accent + "22" }]}>
-                  <Feather name="zap" size={11} color={colors.accent} />
-                  <Text style={[styles.tagText, { color: colors.accent, fontFamily: "Inter_500Medium" }]}> {item.trigger}</Text>
-                </View>
+              <View style={styles.triggerRow}>
+                <Feather name="zap" size={10} color={colors.mutedForeground} />
+                <Text style={[styles.triggerText, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>{item.trigger}</Text>
               </View>
-              <View style={[styles.tag, { backgroundColor: colors.primary + "15", alignSelf: "flex-start" }]}>
-                <Feather name="arrow-right" size={11} color={colors.primary} />
-                <Text style={[styles.tagText, { color: colors.primary, fontFamily: "Inter_500Medium" }]}> {item.action}</Text>
+              <View style={styles.triggerRow}>
+                <Feather name="arrow-right" size={10} color={colors.primary} />
+                <Text style={[styles.triggerText, { color: colors.primary, fontFamily: "Inter_400Regular" }]}>{item.action}</Text>
               </View>
               <View style={styles.myCardFooter}>
-                <Text style={[styles.runsText, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>Запусков: {item.runs ?? 0}</Text>
-                <TouchableOpacity onPress={() => deleteScenario(item.id)}>
+                <Text style={[{ color: colors.mutedForeground, fontSize: 11, fontFamily: "Inter_400Regular" }]}>Запусков: {item.runs}</Text>
+                <TouchableOpacity onPress={() => remove(item.id)}>
                   <Feather name="trash-2" size={15} color={colors.mutedForeground} />
                 </TouchableOpacity>
               </View>
@@ -280,117 +348,37 @@ export default function ScenariosScreen() {
         />
       )}
 
-      {activeTab === "integrations" && (
-        <ScrollView
-          contentContainerStyle={{ paddingBottom: Platform.OS === "web" ? 34 + 84 : 100 }}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Hero banner */}
-          <View style={[styles.heroBanner, { backgroundColor: colors.primary + "12", borderBottomColor: colors.primary + "22" }]}>
-            <Text style={[styles.heroNum, { color: colors.primary, fontFamily: "Inter_700Bold" }]}>1 000+</Text>
-            <Text style={[styles.heroSub, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>приложений и сервисов</Text>
-            <Text style={[styles.heroDesc, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>
-              AIOps подключается к вашим любимым сервисам автоматически — через наш единый API
-            </Text>
-          </View>
-
-          {/* Category filter */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 12, gap: 8 }}
-          >
-            {INTEGRATION_CATEGORIES.map((cat) => (
-              <Pressable
-                key={cat}
-                onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setActiveCategory(cat); }}
-                style={[styles.catChip, { backgroundColor: activeCategory === cat ? colors.primary : colors.card, borderColor: activeCategory === cat ? colors.primary : colors.border }]}
-              >
-                <Text style={[styles.catChipText, { color: activeCategory === cat ? colors.background : colors.mutedForeground, fontFamily: activeCategory === cat ? "Inter_600SemiBold" : "Inter_400Regular" }]}>
-                  {cat}
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-
-          {/* App grid */}
-          <View style={styles.appGrid}>
-            {filteredIntegrations.map((app) => (
-              <View key={app.id} style={[styles.appTile, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <View style={[styles.appIcon, { backgroundColor: app.color + "22" }]}>
-                  <Feather name={app.icon as any} size={20} color={app.color} />
-                </View>
-                <Text style={[styles.appName, { color: colors.foreground, fontFamily: "Inter_500Medium" }]} numberOfLines={1}>
-                  {app.name}
-                </Text>
-                <Text style={[styles.appCat, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]} numberOfLines={1}>
-                  {app.category}
-                </Text>
-              </View>
-            ))}
-            {/* Ghost tile with +1000 */}
-            <View style={[styles.appTile, styles.moreTile, { backgroundColor: colors.primary + "12", borderColor: colors.primary + "33" }]}>
-              <Text style={[styles.moreNum, { color: colors.primary, fontFamily: "Inter_700Bold" }]}>+960</Text>
-              <Text style={[styles.moreTxt, { color: colors.primary, fontFamily: "Inter_500Medium" }]}>ещё</Text>
-            </View>
-          </View>
-
-          {/* How it works */}
-          <View style={{ paddingHorizontal: 16, marginTop: 8, gap: 10 }}>
-            <Text style={[styles.sectionLabel, { color: colors.mutedForeground, fontFamily: "Inter_500Medium", marginBottom: 4 }]}>КАК ЭТО РАБОТАЕТ</Text>
-            {[
-              { icon: "link", title: "Один API для всего", desc: "Мы подключаемся к Zapier, Make.com и n8n — у них уже 5000+ коннекторов" },
-              { icon: "zap", title: "Активируйте через сценарий", desc: "Выберите нужный пак — интеграция включается автоматически" },
-              { icon: "shield", title: "Без ввода ключей", desc: "Настройка OAuth в один клик, данные хранятся только у вас" },
-            ].map(({ icon, title, desc }) => (
-              <View key={title} style={[styles.howRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <View style={[styles.howIcon, { backgroundColor: colors.accent + "22" }]}>
-                  <Feather name={icon as any} size={16} color={colors.accent} />
-                </View>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={[styles.howTitle, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>{title}</Text>
-                  <Text style={[styles.howDesc, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>{desc}</Text>
-                </View>
-              </View>
-            ))}
-          </View>
-        </ScrollView>
-      )}
-
-      {/* Pack Modal */}
-      <Modal visible={!!selectedPack} animationType="slide" transparent>
+      {/* Detail Modal */}
+      <Modal visible={!!selectedScenario} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
           <View style={[styles.modalSheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            {selectedPack && (
+            {selectedScenario && (
               <>
-                <View style={styles.modalHeader}>
-                  <View style={[styles.packIcon, { backgroundColor: selectedPack.color + "22" }]}>
-                    <Feather name={selectedPack.icon as any} size={20} color={selectedPack.color} />
+                <View style={styles.modalHandle} />
+                <Text style={[styles.modalTitle, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>{selectedScenario.name}</Text>
+                <View style={[styles.modalRow, { backgroundColor: colors.background, borderColor: colors.border }]}>
+                  <Feather name="zap" size={14} color={accentColor} />
+                  <View>
+                    <Text style={[styles.modalRowLabel, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>Триггер</Text>
+                    <Text style={[styles.modalRowVal, { color: colors.foreground, fontFamily: "Inter_500Medium" }]}>{selectedScenario.trigger}</Text>
                   </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.modalTitle, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>{selectedPack.name}</Text>
-                    <Text style={[styles.modalSub, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>{packScenarios.length} сценариев в паке</Text>
+                </View>
+                <View style={[styles.modalRow, { backgroundColor: colors.background, borderColor: colors.border }]}>
+                  <Feather name="arrow-right" size={14} color={colors.primary} />
+                  <View>
+                    <Text style={[styles.modalRowLabel, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>Действие</Text>
+                    <Text style={[styles.modalRowVal, { color: colors.foreground, fontFamily: "Inter_500Medium" }]}>{selectedScenario.action}</Text>
                   </View>
-                  <Pressable onPress={() => setSelectedPack(null)}>
-                    <Feather name="x" size={22} color={colors.mutedForeground} />
+                </View>
+                <View style={styles.modalBtns}>
+                  <Pressable onPress={() => setSelectedScenario(null)} style={[styles.cancelBtn, { borderColor: colors.border }]}>
+                    <Text style={[{ color: colors.mutedForeground, fontFamily: "Inter_500Medium" }]}>Отмена</Text>
+                  </Pressable>
+                  <Pressable onPress={() => addToMy(selectedScenario)} style={[styles.confirmBtn, { backgroundColor: accentColor }]}>
+                    <Feather name="plus" size={16} color="#000" />
+                    <Text style={[{ color: "#000", fontFamily: "Inter_700Bold" }]}>Добавить</Text>
                   </Pressable>
                 </View>
-                <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
-                  {packScenarios.map((s) => (
-                    <View key={s.id} style={[styles.packScenRow, { borderBottomColor: colors.border }]}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.psName, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>{s.name}</Text>
-                        <Text style={[styles.psTrigger, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>{s.trigger}</Text>
-                      </View>
-                      <Pressable onPress={() => addScenario(s)} style={[styles.addBtn, { backgroundColor: colors.primary }]}>
-                        <Feather name="plus" size={16} color={colors.background} />
-                      </Pressable>
-                    </View>
-                  ))}
-                  {packScenarios.length === 0 && (
-                    <Text style={[{ color: colors.mutedForeground, textAlign: "center", padding: 20, fontFamily: "Inter_400Regular" }]}>Скоро будет доступно</Text>
-                  )}
-                </ScrollView>
               </>
             )}
           </View>
@@ -403,64 +391,39 @@ export default function ScenariosScreen() {
 const styles = StyleSheet.create({
   headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 },
   title: { fontSize: 26 },
-  integrBadge: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20 },
-  integrText: { fontSize: 12 },
-  tabBar: { flexDirection: "row", borderRadius: 14, borderWidth: 1, padding: 4, gap: 4 },
-  tab: { flex: 1, borderRadius: 10, paddingVertical: 8, alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 5 },
+  countBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 },
+  countText: { fontSize: 12 },
+  tab: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1 },
   tabText: { fontSize: 13 },
-  tabBadge: { borderRadius: 8, paddingHorizontal: 5, paddingVertical: 1, minWidth: 18, alignItems: "center" },
-  tabBadgeText: { fontSize: 10, fontFamily: "Inter_700Bold" },
-  sectionLabel: { fontSize: 13, marginBottom: 4 },
-  packCard: { flexDirection: "row", alignItems: "center", borderRadius: 16, borderWidth: 1, padding: 14, gap: 12 },
-  packIcon: { width: 48, height: 48, borderRadius: 14, justifyContent: "center", alignItems: "center" },
-  packInfo: { flex: 1, gap: 4 },
-  packTitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  packName: { fontSize: 16 },
-  premBadge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 },
-  premText: { fontSize: 10 },
-  packDesc: { fontSize: 12, lineHeight: 17 },
-  packCount: { fontSize: 12 },
-  empty: { flex: 1, justifyContent: "center", alignItems: "center", gap: 12, paddingTop: 80, paddingHorizontal: 32 },
+  tabCount: { width: 18, height: 18, borderRadius: 9, justifyContent: "center", alignItems: "center" },
+  tabCountText: { fontSize: 10, fontFamily: "Inter_700Bold" },
+  subtitle: { fontSize: 13, marginBottom: 4 },
+  catalogCard: { flexDirection: "row", alignItems: "center", borderRadius: 16, borderWidth: 1, padding: 14, gap: 12 },
+  cardDot: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
+  cardName: { fontSize: 14 },
+  triggerRow: { flexDirection: "row", alignItems: "center", gap: 5 },
+  triggerText: { fontSize: 12, flex: 1 },
+  addBtn: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, justifyContent: "center", alignItems: "center" },
+  empty: { flex: 1, justifyContent: "center", alignItems: "center", gap: 14, paddingTop: 80 },
+  emptyIcon: { width: 70, height: 70, borderRadius: 35, borderWidth: 1, justifyContent: "center", alignItems: "center" },
   emptyTitle: { fontSize: 18 },
-  emptyText: { fontSize: 14, textAlign: "center" },
-  emptyBtn: { paddingHorizontal: 24, paddingVertical: 12, borderRadius: 14, marginTop: 8 },
+  emptyText: { fontSize: 14, color: "#6B7A99", textAlign: "center" },
+  emptyBtn: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 20, paddingVertical: 12, borderRadius: 14 },
   emptyBtnText: { fontSize: 15 },
   myCard: { borderRadius: 16, borderWidth: 1, padding: 14, gap: 8 },
   myCardTop: { flexDirection: "row", alignItems: "center", gap: 8 },
-  activeDot: { width: 8, height: 8, borderRadius: 4 },
-  myCardName: { flex: 1, fontSize: 15 },
+  myTabDot: { width: 8, height: 8, borderRadius: 4 },
   toggle: { width: 44, height: 24, borderRadius: 12, padding: 2, justifyContent: "center" },
   toggleKnob: { width: 20, height: 20, borderRadius: 10 },
-  tagRow: { flexDirection: "row" },
-  tag: { flexDirection: "row", alignItems: "center", paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20 },
-  tagText: { fontSize: 11 },
   myCardFooter: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  runsText: { fontSize: 12 },
-  heroBanner: { paddingVertical: 24, paddingHorizontal: 20, alignItems: "center", gap: 6, borderBottomWidth: 1 },
-  heroNum: { fontSize: 48, lineHeight: 52 },
-  heroSub: { fontSize: 18 },
-  heroDesc: { fontSize: 13, textAlign: "center", lineHeight: 19, marginTop: 4 },
-  catChip: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 20, borderWidth: 1 },
-  catChipText: { fontSize: 13 },
-  appGrid: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 12, gap: 10, marginBottom: 16 },
-  appTile: { width: "30%", borderRadius: 14, borderWidth: 1, padding: 12, alignItems: "center", gap: 6 },
-  appIcon: { width: 40, height: 40, borderRadius: 12, justifyContent: "center", alignItems: "center" },
-  appName: { fontSize: 12, textAlign: "center" },
-  appCat: { fontSize: 10, textAlign: "center" },
-  moreTile: { justifyContent: "center" },
-  moreNum: { fontSize: 22 },
-  moreTxt: { fontSize: 12 },
-  howRow: { flexDirection: "row", alignItems: "center", borderRadius: 14, borderWidth: 1, padding: 14, gap: 12 },
-  howIcon: { width: 36, height: 36, borderRadius: 10, justifyContent: "center", alignItems: "center" },
-  howTitle: { fontSize: 14 },
-  howDesc: { fontSize: 12, lineHeight: 17 },
   modalOverlay: { flex: 1, backgroundColor: "#00000088", justifyContent: "flex-end" },
-  modalSheet: { borderRadius: 24, borderWidth: 1, padding: 20, margin: 12, gap: 16 },
-  modalHeader: { flexDirection: "row", alignItems: "center", gap: 12 },
+  modalSheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, padding: 20, gap: 14 },
+  modalHandle: { width: 40, height: 4, borderRadius: 2, backgroundColor: "#ffffff33", alignSelf: "center", marginBottom: 4 },
   modalTitle: { fontSize: 18 },
-  modalSub: { fontSize: 13, marginTop: 2 },
-  packScenRow: { flexDirection: "row", alignItems: "center", paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, gap: 10 },
-  psName: { fontSize: 14 },
-  psTrigger: { fontSize: 12, marginTop: 2 },
-  addBtn: { width: 32, height: 32, borderRadius: 16, justifyContent: "center", alignItems: "center" },
+  modalRow: { flexDirection: "row", alignItems: "flex-start", gap: 10, padding: 14, borderRadius: 14, borderWidth: 1 },
+  modalRowLabel: { fontSize: 11 },
+  modalRowVal: { fontSize: 14, marginTop: 2 },
+  modalBtns: { flexDirection: "row", gap: 10 },
+  cancelBtn: { flex: 1, borderWidth: 1, borderRadius: 14, padding: 14, alignItems: "center" },
+  confirmBtn: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 14, padding: 14 },
 });
