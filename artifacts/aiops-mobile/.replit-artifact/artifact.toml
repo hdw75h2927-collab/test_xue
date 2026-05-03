@@ -25,3 +25,5 @@ run = [ "pnpm", "--filter", "@workspace/aiops-mobile", "run", "serve" ]
 [services.env]
 PORT = "19672"
 BASE_PATH = "/mobile/"
+EXPO_PUBLIC_SUPABASE_URL = "$SUPABASE_URL"
+EXPO_PUBLIC_SUPABASE_ANON_KEY = "$SUPABASE_ANON_KEY"
