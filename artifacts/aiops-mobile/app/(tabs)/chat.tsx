@@ -192,9 +192,9 @@ export default function ChatScreen() {
   const streamRef = useRef("");
 
   const WELCOME: Message = {
-    id: "welcome",
+    id: "welcome_v2",
     role: "assistant",
-    content: "Привет! Я AIOps — твой AI-помощник на базе Gemini 2.5 Flash.\n\nАвтоматизирую рутину, ищу информацию в интернете, помогаю с бизнесом, анализирую данные и создаю сценарии под любую задачу.\n\nПросто напиши что нужно — и я сделаю это за тебя.",
+    content: "Привет! Я AIOps — твой AI-помощник на базе Gemini 2.5 Flash.\n\nАвтоматизирую рутину, ищу информацию в интернете в реальном времени, помогаю с бизнесом, анализирую данные и создаю сценарии под любую задачу.\n\nПросто напиши что нужно — и я сделаю это за тебя.",
     timestamp: new Date().toISOString(),
   };
 
@@ -213,15 +213,26 @@ export default function ChatScreen() {
             timestamp: r.createdAt,
           }));
           setMessages(msgs);
-          AsyncStorage.setItem("aiops_chat_v3", JSON.stringify(msgs));
+          AsyncStorage.setItem("aiops_chat_v4", JSON.stringify(msgs));
         } else {
-          AsyncStorage.getItem("aiops_chat_v3").then((data) => {
-            setMessages(data ? JSON.parse(data) : [WELCOME]);
+          AsyncStorage.getItem("aiops_chat_v4").then((data) => {
+            if (data) {
+              const parsed: Message[] = JSON.parse(data);
+              // Upgrade old welcome message to new version
+              const upgraded = parsed.map((m) =>
+                m.id === "welcome"
+                  ? { ...m, id: "welcome_v2", content: WELCOME.content }
+                  : m
+              );
+              setMessages(upgraded);
+            } else {
+              setMessages([WELCOME]);
+            }
           });
         }
       })
       .catch(() => {
-        AsyncStorage.getItem("aiops_chat_v3").then((data) => {
+        AsyncStorage.getItem("aiops_chat_v4").then((data) => {
           setMessages(data ? JSON.parse(data) : [WELCOME]);
         });
       });
@@ -238,7 +249,7 @@ export default function ChatScreen() {
   };
 
   const save = (msgs: Message[]) => {
-    AsyncStorage.setItem("aiops_chat_v3", JSON.stringify(msgs));
+    AsyncStorage.setItem("aiops_chat_v4", JSON.stringify(msgs));
     syncToDb(msgs);
   };
 
@@ -335,8 +346,8 @@ export default function ChatScreen() {
 
   const clearChat = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    setMessages([]);
-    AsyncStorage.removeItem("aiops_chat_v3");
+    setMessages([WELCOME]);
+    AsyncStorage.removeItem("aiops_chat_v4");
     if (deviceId) {
       fetch(`${API_BASE}/api/sync/chat`, {
         method: "DELETE",
@@ -423,8 +434,8 @@ export default function ChatScreen() {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 6, gap: 8 }}
-          style={{ flexShrink: 0 }}
+          contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 6, gap: 8, alignItems: "center" }}
+          style={{ flexGrow: 0, flexShrink: 0 }}
         >
           {SUGGESTIONS.map((s) => (
             <Pressable
