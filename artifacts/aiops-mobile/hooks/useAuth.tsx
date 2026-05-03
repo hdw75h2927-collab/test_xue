@@ -1,23 +1,24 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { createClient, SupabaseClient, Session, User } from "@supabase/supabase-js";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 
-const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL || "";
-const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || "";
+const API_BASE = Platform.OS === "web"
+  ? ""
+  : process.env.EXPO_PUBLIC_DOMAIN ? `https://${process.env.EXPO_PUBLIC_DOMAIN}` : "";
 
-export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-  auth: {
-    storage: {
-      getItem: (key) => AsyncStorage.getItem(key),
-      setItem: (key, value) => AsyncStorage.setItem(key, value),
-      removeItem: (key) => AsyncStorage.removeItem(key),
-    },
-    autoRefreshToken: true,
-    persistSession: true,
-    detectSessionInUrl: Platform.OS === "web",
-  },
-});
+const SESSION_KEY = "aiops_session_v1";
+
+interface Session {
+  access_token: string;
+  refresh_token: string;
+  expires_in: number;
+  stored_at: number;
+}
+
+interface User {
+  id: string;
+  email: string;
+}
 
 interface AuthContextType {
   session: Session | null;
@@ -40,35 +41,102 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Restore session from storage on mount
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setUser(data.session?.user ?? null);
+    AsyncStorage.getItem(SESSION_KEY).then(async (raw) => {
+      if (raw) {
+        try {
+          const saved: Session & { user?: User } = JSON.parse(raw);
+          const now = Date.now() / 1000;
+          const expiresAt = (saved.stored_at / 1000) + saved.expires_in - 60;
+
+          if (now < expiresAt) {
+            // Session still valid
+            setSession(saved);
+            setUser((saved as any).user ?? null);
+          } else if (saved.refresh_token) {
+            // Try to refresh
+            const refreshed = await refreshSession(saved.refresh_token);
+            if (refreshed) {
+              setSession(refreshed.session);
+              setUser(refreshed.user);
+            }
+          }
+        } catch {}
+      }
       setLoading(false);
     });
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, sess) => {
-      setSession(sess);
-      setUser(sess?.user ?? null);
-    });
-
-    return () => subscription.unsubscribe();
   }, []);
 
+  async function refreshSession(refresh_token: string): Promise<{ session: Session; user: User } | null> {
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      const sess: Session = { ...data.session, stored_at: Date.now() };
+      await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ ...sess, user: data.user }));
+      return { session: sess, user: data.user };
+    } catch {
+      return null;
+    }
+  }
+
   const signUp = async (email: string, password: string) => {
-    const { error } = await supabase.auth.signUp({ email, password });
-    if (error) return { error: translateError(error.message) };
-    return { error: null };
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/signup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) return { error: data.error || "Ошибка регистрации" };
+      if (data.session) {
+        const sess: Session = { ...data.session, stored_at: Date.now() };
+        await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ ...sess, user: data.user }));
+        setSession(sess);
+        setUser(data.user);
+      }
+      return { error: null };
+    } catch {
+      return { error: "Ошибка соединения с сервером" };
+    }
   };
 
   const signIn = async (email: string, password: string) => {
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) return { error: translateError(error.message) };
-    return { error: null };
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) return { error: data.error || "Неверный email или пароль" };
+      const sess: Session = { ...data.session, stored_at: Date.now() };
+      await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ ...sess, user: data.user }));
+      setSession(sess);
+      setUser(data.user);
+      return { error: null };
+    } catch {
+      return { error: "Ошибка соединения с сервером" };
+    }
   };
 
   const signOut = async () => {
-    await supabase.auth.signOut();
+    if (session?.access_token) {
+      try {
+        await fetch(`${API_BASE}/api/auth/logout`, {
+          method: "POST",
+          headers: { "Authorization": `Bearer ${session.access_token}` },
+        });
+      } catch {}
+    }
+    await AsyncStorage.removeItem(SESSION_KEY);
+    setSession(null);
+    setUser(null);
   };
 
   return (
@@ -79,13 +147,3 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 }
 
 export const useAuth = () => useContext(AuthContext);
-
-function translateError(msg: string): string {
-  if (msg.includes("Invalid login credentials")) return "Неверный email или пароль";
-  if (msg.includes("Email not confirmed")) return "Подтвердите email перед входом";
-  if (msg.includes("User already registered")) return "Пользователь уже зарегистрирован";
-  if (msg.includes("Password should be at least")) return "Пароль должен быть не менее 6 символов";
-  if (msg.includes("Unable to validate email")) return "Неверный формат email";
-  if (msg.includes("rate limit")) return "Слишком много попыток. Подождите немного";
-  return msg;
-}
