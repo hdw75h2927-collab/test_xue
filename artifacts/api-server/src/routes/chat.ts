@@ -141,8 +141,7 @@ chatRouter.post("/chat", async (req, res) => {
             const contactChatId = await getTelegramContactChatId(userId, tgPayload.to);
             if (!contactChatId) {
               // Contact not found — generate secret key for mobile app to collect Chat ID
-              const { randomUUID } = await import("crypto");
-              const secretKey = randomUUID();
+              const secretKey = crypto.randomUUID();
               try {
                 await pool.query(
                   `INSERT INTO telegram_secret_links (secret_key, user_id, contact_name)
@@ -262,8 +261,7 @@ chatRouter.post("/chat/stream", async (req, res) => {
           if (tgAction.data.to && tgAction.data.to.trim()) {
             const contactChatId = await getTelegramContactChatId(userId, tgAction.data.to);
             if (!contactChatId) {
-              const { randomUUID } = await import("crypto");
-              const secretKey = randomUUID();
+              const secretKey = crypto.randomUUID();
               try {
                 await pool.query(
                   `INSERT INTO telegram_secret_links (secret_key, user_id, contact_name)
