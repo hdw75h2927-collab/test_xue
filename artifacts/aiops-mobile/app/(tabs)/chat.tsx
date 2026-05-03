@@ -217,8 +217,10 @@ export default function ChatScreen() {
     setStreamingText("");
     streamRef.current = "";
 
-    const apiMessages = [...messages, userMsg]
+    // messages is stored newest-first; reverse to get chronological, then append userMsg
+    const apiMessages = [...messages]
       .reverse()
+      .concat([userMsg])
       .slice(-20)
       .map((m) => ({ role: m.role, content: m.content }));
 
@@ -229,7 +231,29 @@ export default function ChatScreen() {
         setStreamingText(streamRef.current);
       },
       () => {
-        const reply = streamRef.current || "Пустой ответ от AI.";
+        const reply = streamRef.current.trim();
+        if (!reply) {
+          // stream gave empty — fallback to non-streaming
+          fetch(`${API_BASE}/api/chat`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ messages: apiMessages }),
+          })
+            .then((r) => r.ok ? r.json() : Promise.reject("bad status"))
+            .then((data) => {
+              const assistantMsg: Message = { id: (Date.now() + 1).toString(), role: "assistant", content: data.reply || "Нет ответа.", timestamp: new Date().toISOString() };
+              const final = [assistantMsg, userMsg, ...messages];
+              setMessages(final);
+              save(final);
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            })
+            .catch(() => {
+              const errMsg: Message = { id: (Date.now() + 1).toString(), role: "assistant", content: "Ошибка соединения с AI. Попробуйте ещё раз.", timestamp: new Date().toISOString() };
+              setMessages([errMsg, userMsg, ...messages]);
+            })
+            .finally(() => { setIsTyping(false); setStreamingText(""); streamRef.current = ""; });
+          return;
+        }
         const assistantMsg: Message = { id: (Date.now() + 1).toString(), role: "assistant", content: reply, timestamp: new Date().toISOString() };
         const final = [assistantMsg, userMsg, ...messages];
         setMessages(final);
