@@ -224,6 +224,11 @@ export default function ChatScreen() {
   const recordingRef = useRef<Audio.Recording | null>(null);
   const voicePulse = useRef(new Animated.Value(1)).current;
 
+  // Secret key modal for collecting Chat ID
+  const [secretModal, setSecretModal] = useState<{ secret_key: string; contact_name: string } | null>(null);
+  const [secretInput, setSecretInput] = useState("");
+  const [secretSubmitting, setSecretSubmitting] = useState(false);
+
   const WELCOME: Message = {
     id: "welcome_v4",
     role: "assistant",
@@ -446,6 +451,31 @@ export default function ChatScreen() {
           streamRef.current = "";
           return;
         }
+
+        // Check for secret key in reply (for collecting Chat ID)
+        const secretMatch = reply.match(/\[SECRET:([a-f0-9\-]+)\]/);
+        if (secretMatch) {
+          const secretKey = secretMatch[1];
+          // Extract contact name from the reply
+          const contactMatch = reply.match(/Контакт «([^»]+)»/);
+          const contactName = contactMatch ? contactMatch[1] : "Unknown";
+          
+          setSecretModal({ secret_key: secretKey, contact_name: contactName });
+          setSecretInput("");
+          
+          // Still show the message in chat
+          const cleanReply = reply.replace(/\[SECRET:[a-f0-9\-]+\]/, "").trim();
+          const assistantMsg: Message = { id: (Date.now() + 1).toString(), role: "assistant", content: cleanReply || reply, timestamp: new Date().toISOString() };
+          const final = [assistantMsg, userMsg, ...messages];
+          setMessages(final);
+          save(final);
+          setIsTyping(false);
+          setStreamingText("");
+          streamRef.current = "";
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          return;
+        }
+
         const assistantMsg: Message = { id: (Date.now() + 1).toString(), role: "assistant", content: reply, timestamp: new Date().toISOString() };
         const final = [assistantMsg, userMsg, ...messages];
         setMessages(final);
@@ -595,6 +625,36 @@ export default function ChatScreen() {
   };
 
   const showSuggestions = messages.length <= 1;
+
+  const submitSecret = async () => {
+    if (!secretModal || !secretInput.trim()) {
+      Alert.alert("Ошибка", "Введи Chat ID");
+      return;
+    }
+
+    setSecretSubmitting(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/telegram/secret/${secretModal.secret_key}/confirm`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat_id: secretInput.trim() }),
+      });
+      
+      if (res.ok) {
+        await saveContact(secretModal.contact_name, secretInput.trim());
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        Alert.alert("✅ Сохранено!", `Chat ID для ${secretModal.contact_name} сохранён.\nПопробуй отправить сообщение ещё раз!`);
+        setSecretModal(null);
+        setSecretInput("");
+      } else {
+        const err = await res.json();
+        Alert.alert("Ошибка", err.error || "Не удалось сохранить Chat ID");
+      }
+    } catch {
+      Alert.alert("Ошибка", "Нет соединения с сервером");
+    }
+    setSecretSubmitting(false);
+  };
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.background }} behavior="padding" keyboardVerticalOffset={0}>
@@ -751,6 +811,51 @@ export default function ChatScreen() {
           )}
         </Pressable>
       </View>
+
+      {/* Secret Modal for Chat ID input */}
+      {secretModal && (
+        <View style={styles.secretOverlay}>
+          <Pressable style={styles.secretBackdrop} onPress={() => secretModal && !secretSubmitting && setSecretModal(null)} />
+          <View style={[styles.secretModal, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.secretTitle, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>
+              📨 Добавить контакт «{secretModal.contact_name}»
+            </Text>
+            <Text style={[styles.secretDesc, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>
+              Введи Chat ID контакта. Как его получить смотри в Командном Центре.
+            </Text>
+            <TextInput
+              value={secretInput}
+              onChangeText={setSecretInput}
+              placeholder="Например: -1001234567890 или 123456789"
+              placeholderTextColor={colors.mutedForeground}
+              style={[styles.secretInput, { backgroundColor: colors.background, color: colors.foreground, borderColor: colors.border, fontFamily: "Inter_400Regular" }]}
+              autoCapitalize="none"
+              autoCorrect={false}
+              editable={!secretSubmitting}
+            />
+            <View style={styles.secretButtons}>
+              <Pressable
+                onPress={() => setSecretModal(null)}
+                disabled={secretSubmitting}
+                style={[styles.secretCancel, { borderColor: colors.border }]}
+              >
+                <Text style={{ color: colors.mutedForeground, fontFamily: "Inter_500Medium" }}>Отмена</Text>
+              </Pressable>
+              <Pressable
+                onPress={submitSecret}
+                disabled={!secretInput.trim() || secretSubmitting}
+                style={[styles.secretSubmit, { backgroundColor: secretInput.trim() && !secretSubmitting ? colors.primary : colors.secondary }]}
+              >
+                {secretSubmitting ? (
+                  <ActivityIndicator size="small" color={colors.background} />
+                ) : (
+                  <Text style={{ color: colors.background, fontFamily: "Inter_700Bold", fontSize: 15 }}>Run</Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      )}
     </KeyboardAvoidingView>
   );
 }
@@ -783,4 +888,13 @@ const styles = StyleSheet.create({
   input: { flex: 1, borderWidth: 1, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10, fontSize: 15, maxHeight: 120 },
   voiceBtn: { width: 42, height: 42, borderRadius: 21, justifyContent: "center", alignItems: "center", borderWidth: 1, marginBottom: 2 },
   sendBtn: { width: 42, height: 42, borderRadius: 21, justifyContent: "center", alignItems: "center", marginBottom: 2 },
+  secretOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: "center", alignItems: "center", zIndex: 999 },
+  secretBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: "#00000066" },
+  secretModal: { borderRadius: 20, borderWidth: 1, padding: 24, width: "85%", gap: 12 },
+  secretTitle: { fontSize: 17 },
+  secretDesc: { fontSize: 13, lineHeight: 18 },
+  secretInput: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 14 },
+  secretButtons: { flexDirection: "row", gap: 10, marginTop: 8 },
+  secretCancel: { flex: 1, paddingVertical: 12, borderRadius: 12, borderWidth: 1, alignItems: "center" },
+  secretSubmit: { flex: 1.5, paddingVertical: 12, borderRadius: 12, alignItems: "center", justifyContent: "center" },
 });

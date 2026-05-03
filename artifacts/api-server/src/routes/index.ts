@@ -6,6 +6,7 @@ import authRouter from "./auth";
 import integrationsRouter from "./integrations";
 import voiceRouter from "./voice";
 import contactsRouter from "./telegram-contacts";
+import secretRouter from "./telegram-secret";
 
 const router: IRouter = Router();
 
@@ -16,5 +17,6 @@ router.use(syncRouter);
 router.use(integrationsRouter);
 router.use(voiceRouter);
 router.use(contactsRouter);
+router.use(secretRouter);
 
 export default router;

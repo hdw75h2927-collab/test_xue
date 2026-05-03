@@ -140,8 +140,19 @@ chatRouter.post("/chat", async (req, res) => {
           if (tgPayload.to && tgPayload.to.trim()) {
             const contactChatId = await getTelegramContactChatId(userId, tgPayload.to);
             if (!contactChatId) {
-              // Contact specified but not found — error, don't use default
-              telegramResult = `⚠️ Контакт «${tgPayload.to}» не найден. Сначала добавь его Chat ID.`;
+              // Contact not found — generate secret key for mobile app to collect Chat ID
+              const { randomUUID } = await import("crypto");
+              const secretKey = randomUUID();
+              try {
+                await pool.query(
+                  `INSERT INTO telegram_secret_links (secret_key, user_id, contact_name)
+                   VALUES ($1, $2, $3)`,
+                  [secretKey, userId || "00000000-0000-0000-0000-000000000000", tgPayload.to]
+                );
+              } catch (e) {
+                req.log.error(e, "Failed to create secret link");
+              }
+              telegramResult = `⚠️ [SECRET:${secretKey}] Контакт «${tgPayload.to}» не найден. Введи его Chat ID в приложении.`;
             } else {
               chatId = contactChatId;
             }
@@ -251,7 +262,16 @@ chatRouter.post("/chat/stream", async (req, res) => {
           if (tgAction.data.to && tgAction.data.to.trim()) {
             const contactChatId = await getTelegramContactChatId(userId, tgAction.data.to);
             if (!contactChatId) {
-              res.write(`data: ${JSON.stringify({ content: `\n\n⚠️ Контакт «${tgAction.data.to}» не найден. Сначала добавь его Chat ID.` })}\n\n`);
+              const { randomUUID } = await import("crypto");
+              const secretKey = randomUUID();
+              try {
+                await pool.query(
+                  `INSERT INTO telegram_secret_links (secret_key, user_id, contact_name)
+                   VALUES ($1, $2, $3)`,
+                  [secretKey, userId || "00000000-0000-0000-0000-000000000000", tgAction.data.to]
+                );
+              } catch {}
+              res.write(`data: ${JSON.stringify({ content: `\n\n⚠️ [SECRET:${secretKey}] Контакт «${tgAction.data.to}» не найден. Введи его Chat ID в приложении.`, secret_key: secretKey, contact_name: tgAction.data.to })}\n\n`);
               return;
             }
             chatId = contactChatId;
