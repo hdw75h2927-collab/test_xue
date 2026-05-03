@@ -267,16 +267,34 @@ export default function ChatScreen() {
     syncToDb(msgs);
   };
 
-  // Contacts cache (AsyncStorage)
+  // Telegram contacts (server-side via API)
   const saveContact = async (name: string, chatId: string) => {
-    const contacts = JSON.parse(await AsyncStorage.getItem("aiops_telegram_contacts") || "{}");
-    contacts[name.toLowerCase()] = chatId;
-    await AsyncStorage.setItem("aiops_telegram_contacts", JSON.stringify(contacts));
+    const authH = token ? { Authorization: `Bearer ${token}` } : {};
+    try {
+      const res = await fetch(`${API_BASE}/api/telegram/contacts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authH },
+        body: JSON.stringify({ name, chat_id: chatId }),
+      });
+      if (!res.ok) throw new Error("Save failed");
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const getContactChatId = async (name: string): Promise<string | null> => {
-    const contacts = JSON.parse(await AsyncStorage.getItem("aiops_telegram_contacts") || "{}");
-    return contacts[name.toLowerCase()] || null;
+    const authH = token ? { Authorization: `Bearer ${token}` } : {};
+    try {
+      const res = await fetch(`${API_BASE}/api/telegram/contacts/${encodeURIComponent(name)}`, {
+        headers: authH,
+      });
+      if (!res.ok) return null;
+      const data = await res.json() as any;
+      return data?.chat_id || null;
+    } catch {
+      return null;
+    }
   };
 
   // Handle AI actions (create scenario, send telegram, etc.)
@@ -325,13 +343,12 @@ export default function ChatScreen() {
             // Ask user for Chat ID
             Alert.alert(
               `📨 Chat ID для ${to}?`,
-              `AI хочет отправить сообщение контакту «${to}», но я не знаю его Chat ID.\n\nЧиталь инструкцию выше о том, как получить Chat ID.`,
+              `AI хочет отправить сообщение контакту «${to}», но я не знаю его Chat ID.\n\nКак получить Chat ID смотри в Командном Центре.`,
               [
                 { text: "Отмена", style: "cancel" },
                 {
                   text: "Ввести Chat ID",
                   onPress: () => {
-                    // Simplified: show an alert to manually add
                     Alert.prompt(
                       "Chat ID",
                       `Введи Chat ID для контакта «${to}»:\n(Например: -1001234567890 или @username)`,
@@ -339,10 +356,15 @@ export default function ChatScreen() {
                         { text: "Отмена", style: "cancel" },
                         {
                           text: "Сохранить",
-                          onPress: (cid) => {
+                          onPress: async (cid) => {
                             if (cid?.trim()) {
-                              saveContact(to, cid);
-                              Alert.alert("✅ Сохранено!", `Chat ID для ${to} сохранён.`);
+                              const saved = await saveContact(to, cid);
+                              if (saved) {
+                                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                                Alert.alert("✅ Сохранено!", `Chat ID для ${to} сохранён на сервере.\nТеперь можно отправлять сообщения без повторного ввода.`);
+                              } else {
+                                Alert.alert("❌ Ошибка", "Не удалось сохранить контакт");
+                              }
                             }
                           },
                         },
@@ -354,11 +376,12 @@ export default function ChatScreen() {
             );
             continue;
           }
-          // Send to saved contact
+          // Send to saved contact (via server, which will look up the contact)
           try {
+            const authH = token ? { Authorization: `Bearer ${token}` } : {};
             const res = await fetch(`${API_BASE}/api/integrations/telegram/send`, {
               method: "POST",
-              headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+              headers: { "Content-Type": "application/json", ...authH },
               body: JSON.stringify({ text, chat_id: chatId }),
             });
             const result = await res.json() as any;

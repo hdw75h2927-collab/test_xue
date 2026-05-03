@@ -36,6 +36,16 @@ async function getTelegramConfig(userId: string): Promise<{ bot_token: string; d
   } catch { return null; }
 }
 
+async function getTelegramContactChatId(userId: string, contactName: string): Promise<string | null> {
+  try {
+    const r = await pool.query(
+      "SELECT chat_id FROM user_telegram_contacts WHERE user_id = $1 AND LOWER(name) = LOWER($2) LIMIT 1",
+      [userId, contactName]
+    );
+    return r.rows.length > 0 ? r.rows[0].chat_id : null;
+  } catch { return null; }
+}
+
 const SYSTEM_PROMPT = `Ты AIOps — самый мощный AI-ассистент для автоматизации задач, бизнеса и личной продуктивности. Говоришь ТОЛЬКО на русском языке.
 
 Тебя создала команда AIOps. Работаешь на базе Gemini 2.5 Flash.
@@ -123,14 +133,30 @@ chatRouter.post("/chat", async (req, res) => {
       try {
         const tgPayload = JSON.parse(telegramMatch[1]);
         const tgConfig = await getTelegramConfig(userId);
-        if (tgConfig?.bot_token && tgConfig?.default_chat_id) {
-          const tgRes = await fetch(`https://api.telegram.org/bot${tgConfig.bot_token}/sendMessage`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ chat_id: tgConfig.default_chat_id, text: tgPayload.text }),
-          });
-          const tgData = await tgRes.json() as any;
-          telegramResult = tgData.ok ? "✅ Отправлено в Telegram" : `❌ Ошибка Telegram: ${tgData.description}`;
+        if (tgConfig?.bot_token) {
+          let chatId = tgConfig.default_chat_id;
+          // If specific contact mentioned, try to get their chat_id from DB
+          if (tgPayload.to && tgPayload.to.trim()) {
+            const contactChatId = await getTelegramContactChatId(userId, tgPayload.to);
+            if (contactChatId) {
+              chatId = contactChatId;
+            } else {
+              // Contact not in DB — will be handled by mobile app
+              req.log.info(`Contact "${tgPayload.to}" not found for user ${userId}, will use default chat`);
+            }
+          }
+          
+          if (chatId) {
+            const tgRes = await fetch(`https://api.telegram.org/bot${tgConfig.bot_token}/sendMessage`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ chat_id: chatId, text: tgPayload.text }),
+            });
+            const tgData = await tgRes.json() as any;
+            telegramResult = tgData.ok ? "✅ Отправлено в Telegram" : `❌ Ошибка Telegram: ${tgData.description}`;
+          } else {
+            telegramResult = "⚠️ Не указан Chat ID. Добавь контакт в Командном Центре или через AI.";
+          }
         } else {
           telegramResult = "⚠️ Telegram не настроен. Добавь Bot Token в Командном Центре.";
         }
@@ -214,15 +240,25 @@ chatRouter.post("/chat/stream", async (req, res) => {
     if (tgAction && userId) {
       try {
         const tgConfig = await getTelegramConfig(userId);
-        if (tgConfig?.bot_token && tgConfig?.default_chat_id) {
-          const tgRes = await fetch(`https://api.telegram.org/bot${tgConfig.bot_token}/sendMessage`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ chat_id: tgConfig.default_chat_id, text: tgAction.data.text }),
-          });
-          const tgData = await tgRes.json() as any;
-          const status = tgData.ok ? "\n\n✅ Отправлено в Telegram" : `\n\n❌ Ошибка: ${tgData.description}`;
-          res.write(`data: ${JSON.stringify({ content: status })}\n\n`);
+        if (tgConfig?.bot_token) {
+          let chatId = tgConfig.default_chat_id;
+          if (tgAction.data.to && tgAction.data.to.trim()) {
+            const contactChatId = await getTelegramContactChatId(userId, tgAction.data.to);
+            if (contactChatId) chatId = contactChatId;
+          }
+          
+          if (chatId) {
+            const tgRes = await fetch(`https://api.telegram.org/bot${tgConfig.bot_token}/sendMessage`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ chat_id: chatId, text: tgAction.data.text }),
+            });
+            const tgData = await tgRes.json() as any;
+            const status = tgData.ok ? "\n\n✅ Отправлено в Telegram" : `\n\n❌ Ошибка: ${tgData.description}`;
+            res.write(`data: ${JSON.stringify({ content: status })}\n\n`);
+          } else {
+            res.write(`data: ${JSON.stringify({ content: "\n\n⚠️ Chat ID не найден для этого контакта" })}\n\n`);
+          }
         } else {
           res.write(`data: ${JSON.stringify({ content: "\n\n⚠️ Telegram не настроен. Добавь токен в Командном Центре." })}\n\n`);
         }
