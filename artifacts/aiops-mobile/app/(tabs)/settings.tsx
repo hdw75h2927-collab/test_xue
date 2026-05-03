@@ -1,71 +1,54 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useEffect, useState } from "react";
 import {
-  Alert,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 
-interface Setting {
-  key: string;
-  label: string;
-  placeholder: string;
-  secure?: boolean;
-  icon: string;
-  color?: string;
+type PlanId = "free" | "premium" | "business";
+
+interface Plan {
+  id: PlanId;
+  name: string;
+  price: string;
+  period: string;
+  features: string[];
+  highlight?: boolean;
 }
 
-const API_SETTINGS: Setting[] = [
-  { key: "gemini_key", label: "Gemini API Key", placeholder: "AIza...", secure: true, icon: "cpu" },
-  { key: "telegram_token", label: "Telegram Bot Token", placeholder: "1234567890:ABC...", secure: true, icon: "send" },
-  { key: "telegram_chat_id", label: "Telegram Chat ID", placeholder: "12345678", icon: "hash" },
+const PLANS: Plan[] = [
+  {
+    id: "free",
+    name: "Базовый",
+    price: "0 ₽",
+    period: "навсегда",
+    features: ["5 сценариев", "100 AI-запросов/мес", "3 интеграции", "Базовая аналитика"],
+  },
+  {
+    id: "premium",
+    name: "Premium",
+    price: "990 ₽",
+    period: "в месяц",
+    features: ["Все 40 сценариев", "Безлимит AI-запросов", "1000+ интеграций", "Расширенная аналитика", "AI-сводки"],
+    highlight: true,
+  },
+  {
+    id: "business",
+    name: "Бизнес",
+    price: "3 490 ₽",
+    period: "в месяц",
+    features: ["Всё из Premium", "Лидогенерация", "CRM-интеграции", "Командный доступ (5 чел)", "Приоритетная поддержка"],
+  },
 ];
-
-interface SettingRowProps {
-  setting: Setting;
-  value: string;
-  onChange: (key: string, value: string) => void;
-  colors: any;
-}
-
-function SettingRow({ setting, value, onChange, colors }: SettingRowProps) {
-  const [show, setShow] = useState(false);
-  return (
-    <View style={[styles.settingRow, { borderBottomColor: colors.border }]}>
-      <View style={[styles.settingIcon, { backgroundColor: (setting.color || colors.primary) + "22" }]}>
-        <Feather name={setting.icon as any} size={16} color={setting.color || colors.primary} />
-      </View>
-      <View style={styles.settingContent}>
-        <Text style={[styles.settingLabel, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>{setting.label}</Text>
-        <View style={styles.inputRow}>
-          <TextInput
-            value={value}
-            onChangeText={(v) => onChange(setting.key, v)}
-            placeholder={setting.placeholder}
-            placeholderTextColor={colors.mutedForeground + "88"}
-            secureTextEntry={setting.secure && !show}
-            style={[styles.settingInput, { color: colors.foreground, fontFamily: "Inter_400Regular" }]}
-          />
-          {setting.secure && (
-            <TouchableOpacity onPress={() => setShow(!show)}>
-              <Feather name={show ? "eye-off" : "eye"} size={16} color={colors.mutedForeground} />
-            </TouchableOpacity>
-          )}
-        </View>
-      </View>
-    </View>
-  );
-}
 
 interface ToggleRowProps {
   label: string;
@@ -73,23 +56,22 @@ interface ToggleRowProps {
   icon: string;
   value: boolean;
   onChange: (v: boolean) => void;
-  colors: any;
   iconColor?: string;
 }
 
-function ToggleRow({ label, sub, icon, value, onChange, colors, iconColor }: ToggleRowProps) {
-  const toggle = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    onChange(!value);
-  };
+function ToggleRow({ label, sub, icon, value, onChange, iconColor }: ToggleRowProps) {
+  const colors = useColors();
   return (
-    <TouchableOpacity onPress={toggle} style={[styles.toggleRow, { borderBottomColor: colors.border }]}>
-      <View style={[styles.settingIcon, { backgroundColor: (iconColor || colors.accent) + "22" }]}>
+    <TouchableOpacity
+      onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); onChange(!value); }}
+      style={[styles.toggleRow, { borderBottomColor: colors.border }]}
+    >
+      <View style={[styles.iconWrap, { backgroundColor: (iconColor || colors.accent) + "22" }]}>
         <Feather name={icon as any} size={16} color={iconColor || colors.accent} />
       </View>
-      <View style={styles.settingContent}>
-        <Text style={[styles.settingLabel2, { color: colors.foreground, fontFamily: "Inter_500Medium" }]}>{label}</Text>
-        <Text style={[styles.settingSub, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>{sub}</Text>
+      <View style={styles.rowContent}>
+        <Text style={[styles.rowLabel, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>{label}</Text>
+        <Text style={[styles.rowSub, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>{sub}</Text>
       </View>
       <View style={[styles.toggle, { backgroundColor: value ? colors.primary + "33" : colors.secondary }]}>
         <View style={[styles.toggleKnob, { backgroundColor: value ? colors.primary : colors.mutedForeground, transform: [{ translateX: value ? 18 : 0 }] }]} />
@@ -98,61 +80,58 @@ function ToggleRow({ label, sub, icon, value, onChange, colors, iconColor }: Tog
   );
 }
 
+interface InfoRowProps {
+  icon: string;
+  label: string;
+  value: string;
+  last?: boolean;
+}
+
+function InfoRow({ icon, label, value, last }: InfoRowProps) {
+  const colors = useColors();
+  return (
+    <View style={[styles.toggleRow, { borderBottomColor: last ? "transparent" : colors.border }]}>
+      <Feather name={icon as any} size={16} color={colors.mutedForeground} />
+      <Text style={[styles.rowLabel, { color: colors.foreground, fontFamily: "Inter_500Medium", flex: 1, marginLeft: 12 }]}>{label}</Text>
+      <Text style={[styles.rowSub, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>{value}</Text>
+    </View>
+  );
+}
+
 export default function SettingsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
 
-  const [apiValues, setApiValues] = useState<Record<string, string>>({});
+  const [currentPlan, setCurrentPlan] = useState<PlanId>("free");
   const [notifications, setNotifications] = useState(true);
-  const [darkMode, setDarkMode] = useState(true);
-  const [analytics, setAnalytics] = useState(true);
+  const [aiSuggestions, setAiSuggestions] = useState(true);
   const [streamMode, setStreamMode] = useState(false);
+  const [analyticsEnabled, setAnalyticsEnabled] = useState(true);
 
   useEffect(() => {
-    AsyncStorage.getItem("aiops_settings").then((data) => {
-      if (data) {
-        const parsed = JSON.parse(data);
-        setApiValues(parsed.api || {});
-        setNotifications(parsed.notifications ?? true);
-        setDarkMode(parsed.darkMode ?? true);
-        setAnalytics(parsed.analytics ?? true);
-        setStreamMode(parsed.streamMode ?? false);
-      }
+    AsyncStorage.getItem("aiops_prefs").then((d) => {
+      if (!d) return;
+      const p = JSON.parse(d);
+      if (p.plan) setCurrentPlan(p.plan);
+      if (p.notifications !== undefined) setNotifications(p.notifications);
+      if (p.aiSuggestions !== undefined) setAiSuggestions(p.aiSuggestions);
+      if (p.streamMode !== undefined) setStreamMode(p.streamMode);
+      if (p.analytics !== undefined) setAnalyticsEnabled(p.analytics);
     });
   }, []);
 
-  const save = (updates: object) => {
-    const current = { api: apiValues, notifications, darkMode, analytics, streamMode, ...updates };
-    AsyncStorage.setItem("aiops_settings", JSON.stringify(current));
+  const savePref = (key: string, value: unknown) => {
+    AsyncStorage.getItem("aiops_prefs").then((d) => {
+      const cur = d ? JSON.parse(d) : {};
+      AsyncStorage.setItem("aiops_prefs", JSON.stringify({ ...cur, [key]: value }));
+    });
   };
 
-  const changeApi = (key: string, value: string) => {
-    const updated = { ...apiValues, [key]: value };
-    setApiValues(updated);
-    save({ api: updated });
-  };
-
-  const saveAll = () => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    save({});
-    Alert.alert("Saved", "Settings saved successfully.");
-  };
-
-  const clearData = () => {
-    Alert.alert("Clear All Data", "This will delete all chats, scenarios, and settings. Cannot be undone.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Clear",
-        style: "destructive",
-        onPress: async () => {
-          await AsyncStorage.multiRemove(["aiops_chat", "aiops_scenarios", "aiops_settings"]);
-          setApiValues({});
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-          Alert.alert("Done", "All data cleared.");
-        },
-      },
-    ]);
+  const selectPlan = (id: PlanId) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setCurrentPlan(id);
+    savePref("plan", id);
   };
 
   return (
@@ -161,104 +140,142 @@ export default function SettingsScreen() {
       contentContainerStyle={{ paddingTop: topPad + 16, paddingBottom: Platform.OS === "web" ? 34 + 84 : 100, paddingHorizontal: 16 }}
       showsVerticalScrollIndicator={false}
     >
-      <Text style={[styles.pageTitle, { color: colors.foreground, fontFamily: "Inter_700Bold", marginBottom: 24 }]}>Settings</Text>
+      <Text style={[styles.pageTitle, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>Настройки</Text>
 
       {/* Profile */}
       <View style={[styles.profileCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <View style={[styles.profileAvatar, { backgroundColor: colors.accent }]}>
-          <Text style={[styles.profileInitials, { fontFamily: "Inter_700Bold" }]}>AI</Text>
+        <View style={[styles.avatar, { backgroundColor: colors.accent }]}>
+          <Feather name="cpu" size={22} color="#fff" />
         </View>
         <View style={styles.profileInfo}>
           <Text style={[styles.profileName, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>AIOps Assistant</Text>
-          <Text style={[styles.profileSub, { color: colors.primary, fontFamily: "Inter_400Regular" }]}>Gemini 2.5 Flash • Connected</Text>
+          <Text style={[styles.profileSub, { color: colors.primary, fontFamily: "Inter_400Regular" }]}>
+            Gemini 2.5 • {currentPlan === "free" ? "Базовый план" : currentPlan === "premium" ? "Premium" : "Бизнес"}
+          </Text>
         </View>
-        <View style={[styles.statusBadge, { backgroundColor: colors.success + "22" }]}>
-          <View style={[styles.statusDot, { backgroundColor: colors.success }]} />
-          <Text style={[styles.statusText, { color: colors.success, fontFamily: "Inter_500Medium" }]}>Active</Text>
+        <View style={[styles.planBadge, { backgroundColor: currentPlan === "free" ? colors.secondary : currentPlan === "premium" ? colors.primary + "22" : colors.accent + "22" }]}>
+          <Text style={[styles.planBadgeText, { color: currentPlan === "free" ? colors.mutedForeground : currentPlan === "premium" ? colors.primary : colors.accent, fontFamily: "Inter_600SemiBold" }]}>
+            {currentPlan === "free" ? "Free" : currentPlan === "premium" ? "PRO" : "BIZ"}
+          </Text>
         </View>
       </View>
 
-      {/* API Configuration */}
-      <Text style={[styles.groupLabel, { color: colors.mutedForeground, fontFamily: "Inter_500Medium" }]}>API CONFIGURATION</Text>
-      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        {API_SETTINGS.map((s) => (
-          <SettingRow key={s.key} setting={s} value={apiValues[s.key] || ""} onChange={changeApi} colors={colors} />
-        ))}
+      {/* Subscription / Paywall */}
+      <Text style={[styles.groupLabel, { color: colors.mutedForeground, fontFamily: "Inter_500Medium" }]}>ПОДПИСКА</Text>
+      <View style={{ gap: 10, marginBottom: 20 }}>
+        {PLANS.map((plan) => {
+          const isActive = currentPlan === plan.id;
+          const borderColor = isActive
+            ? plan.highlight ? colors.primary : plan.id === "business" ? colors.accent : colors.border
+            : colors.border;
+          return (
+            <Pressable
+              key={plan.id}
+              onPress={() => selectPlan(plan.id)}
+              style={[
+                styles.planCard,
+                {
+                  backgroundColor: isActive ? (plan.highlight ? colors.primary + "12" : colors.card) : colors.card,
+                  borderColor,
+                  borderWidth: isActive ? 1.5 : 1,
+                },
+              ]}
+            >
+              {plan.highlight && (
+                <View style={[styles.popularBadge, { backgroundColor: colors.primary }]}>
+                  <Text style={[styles.popularText, { fontFamily: "Inter_700Bold" }]}>ПОПУЛЯРНЫЙ</Text>
+                </View>
+              )}
+              <View style={styles.planHeader}>
+                <View>
+                  <Text style={[styles.planName, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>{plan.name}</Text>
+                  <Text style={[styles.planPeriod, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>{plan.period}</Text>
+                </View>
+                <View style={styles.planPriceRow}>
+                  <Text style={[styles.planPrice, { color: plan.highlight ? colors.primary : colors.foreground, fontFamily: "Inter_700Bold" }]}>{plan.price}</Text>
+                  {isActive && <View style={[styles.checkDot, { backgroundColor: plan.highlight ? colors.primary : colors.success }]}><Feather name="check" size={12} color="#fff" /></View>}
+                </View>
+              </View>
+              <View style={[styles.divider, { backgroundColor: colors.border }]} />
+              <View style={styles.featureList}>
+                {plan.features.map((f) => (
+                  <View key={f} style={styles.featureRow}>
+                    <Feather name="check-circle" size={13} color={plan.highlight ? colors.primary : colors.success} />
+                    <Text style={[styles.featureText, { color: colors.foreground, fontFamily: "Inter_400Regular" }]}>{f}</Text>
+                  </View>
+                ))}
+              </View>
+              {!isActive && (
+                <Pressable
+                  onPress={() => selectPlan(plan.id)}
+                  style={[styles.subscribeBtn, { backgroundColor: plan.highlight ? colors.primary : colors.secondary, borderColor: plan.highlight ? colors.primary : colors.border }]}
+                >
+                  <Text style={[styles.subscribeBtnText, { color: plan.highlight ? colors.background : colors.foreground, fontFamily: "Inter_600SemiBold" }]}>
+                    {plan.id === "free" ? "Выбрать бесплатный" : "Подключить"}
+                  </Text>
+                </Pressable>
+              )}
+            </Pressable>
+          );
+        })}
       </View>
 
       {/* Preferences */}
-      <Text style={[styles.groupLabel, { color: colors.mutedForeground, fontFamily: "Inter_500Medium" }]}>PREFERENCES</Text>
+      <Text style={[styles.groupLabel, { color: colors.mutedForeground, fontFamily: "Inter_500Medium" }]}>НАСТРОЙКИ</Text>
       <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <ToggleRow label="Notifications" sub="Push alerts for operations" icon="bell" value={notifications} onChange={(v) => { setNotifications(v); save({ notifications: v }); }} colors={colors} iconColor={colors.primary} />
-        <ToggleRow label="Dark Mode" sub="App appearance" icon="moon" value={darkMode} onChange={(v) => { setDarkMode(v); save({ darkMode: v }); }} colors={colors} iconColor={colors.accent} />
-        <ToggleRow label="Analytics" sub="Usage statistics collection" icon="bar-chart-2" value={analytics} onChange={(v) => { setAnalytics(v); save({ analytics: v }); }} colors={colors} iconColor={colors.success} />
-        <ToggleRow label="Stream Mode" sub="Real-time AI responses" icon="zap" value={streamMode} onChange={(v) => { setStreamMode(v); save({ streamMode: v }); }} colors={colors} iconColor={colors.warning} />
+        <ToggleRow label="Уведомления" sub="Push-оповещения об операциях" icon="bell" value={notifications} onChange={(v) => { setNotifications(v); savePref("notifications", v); }} iconColor={colors.primary} />
+        <ToggleRow label="AI-подсказки" sub="Умные рекомендации в чате" icon="zap" value={aiSuggestions} onChange={(v) => { setAiSuggestions(v); savePref("aiSuggestions", v); }} iconColor={colors.accent} />
+        <ToggleRow label="Стриминг ответов" sub="Отображение AI-ответа в реальном времени" icon="radio" value={streamMode} onChange={(v) => { setStreamMode(v); savePref("streamMode", v); }} iconColor={colors.success} />
+        <ToggleRow label="Аналитика" sub="Сбор статистики использования" icon="bar-chart-2" value={analyticsEnabled} onChange={(v) => { setAnalyticsEnabled(v); savePref("analytics", v); }} iconColor={colors.warning} />
       </View>
 
       {/* About */}
-      <Text style={[styles.groupLabel, { color: colors.mutedForeground, fontFamily: "Inter_500Medium" }]}>ABOUT</Text>
+      <Text style={[styles.groupLabel, { color: colors.mutedForeground, fontFamily: "Inter_500Medium" }]}>О ПРИЛОЖЕНИИ</Text>
       <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <InfoRow icon="info" label="Version" value="1.0.0 MVP" colors={colors} />
-        <InfoRow icon="cpu" label="AI Model" value="Gemini 2.5 Flash" colors={colors} />
-        <InfoRow icon="shield" label="Privacy" value="Data on device" colors={colors} />
-        <InfoRow icon="globe" label="Backend" value="Replit Cloud" colors={colors} />
+        <InfoRow icon="info" label="Версия" value="1.0.0" />
+        <InfoRow icon="cpu" label="AI модель" value="Gemini 2.5 Flash" />
+        <InfoRow icon="globe" label="Интеграций доступно" value="1000+" last />
       </View>
 
-      {/* Actions */}
-      <View style={styles.actions}>
-        <Pressable onPress={saveAll} style={[styles.saveBtn, { backgroundColor: colors.primary }]}>
-          <Feather name="save" size={18} color={colors.background} />
-          <Text style={[styles.saveBtnText, { color: colors.background, fontFamily: "Inter_600SemiBold" }]}>Save Settings</Text>
-        </Pressable>
-        <Pressable onPress={clearData} style={[styles.dangerBtn, { borderColor: colors.destructive + "55" }]}>
-          <Feather name="trash-2" size={18} color={colors.destructive} />
-          <Text style={[styles.dangerBtnText, { color: colors.destructive, fontFamily: "Inter_500Medium" }]}>Clear All Data</Text>
-        </Pressable>
-      </View>
+      <Text style={[styles.legalText, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>
+        Нажимая «Подключить», вы соглашаетесь с условиями использования и политикой конфиденциальности AIOps.
+      </Text>
     </ScrollView>
   );
 }
 
-function InfoRow({ icon, label, value, colors }: { icon: string; label: string; value: string; colors: any }) {
-  return (
-    <View style={[styles.infoRow, { borderBottomColor: colors.border }]}>
-      <Feather name={icon as any} size={16} color={colors.mutedForeground} />
-      <Text style={[styles.infoLabel, { color: colors.foreground, fontFamily: "Inter_500Medium" }]}>{label}</Text>
-      <Text style={[styles.infoValue, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>{value}</Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  pageTitle: { fontSize: 26 },
-  profileCard: { flexDirection: "row", alignItems: "center", padding: 16, borderRadius: 16, borderWidth: 1, gap: 12, marginBottom: 24 },
-  profileAvatar: { width: 52, height: 52, borderRadius: 26, justifyContent: "center", alignItems: "center" },
-  profileInitials: { color: "#FFF", fontSize: 18 },
+  pageTitle: { fontSize: 26, marginBottom: 20 },
+  profileCard: { flexDirection: "row", alignItems: "center", padding: 16, borderRadius: 16, borderWidth: 1, gap: 12, marginBottom: 20 },
+  avatar: { width: 48, height: 48, borderRadius: 24, justifyContent: "center", alignItems: "center" },
   profileInfo: { flex: 1, gap: 3 },
   profileName: { fontSize: 17 },
   profileSub: { fontSize: 13 },
-  statusBadge: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20 },
-  statusDot: { width: 7, height: 7, borderRadius: 3.5 },
-  statusText: { fontSize: 12 },
-  groupLabel: { fontSize: 12, letterSpacing: 1, marginBottom: 8, marginTop: 8 },
+  planBadge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 },
+  planBadgeText: { fontSize: 12 },
+  groupLabel: { fontSize: 11, letterSpacing: 1.2, marginBottom: 10, marginTop: 4 },
+  planCard: { borderRadius: 16, padding: 16, gap: 12, overflow: "hidden" },
+  popularBadge: { position: "absolute", top: 0, right: 0, paddingHorizontal: 12, paddingVertical: 5, borderBottomLeftRadius: 12 },
+  popularText: { color: "#000", fontSize: 10 },
+  planHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
+  planName: { fontSize: 18 },
+  planPeriod: { fontSize: 12, marginTop: 2 },
+  planPriceRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  planPrice: { fontSize: 20 },
+  checkDot: { width: 22, height: 22, borderRadius: 11, justifyContent: "center", alignItems: "center" },
+  divider: { height: StyleSheet.hairlineWidth },
+  featureList: { gap: 8 },
+  featureRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  featureText: { fontSize: 14 },
+  subscribeBtn: { borderWidth: 1, borderRadius: 12, padding: 12, alignItems: "center", marginTop: 4 },
+  subscribeBtnText: { fontSize: 15 },
   card: { borderRadius: 16, borderWidth: 1, marginBottom: 20, overflow: "hidden" },
-  settingRow: { flexDirection: "row", alignItems: "center", padding: 14, borderBottomWidth: StyleSheet.hairlineWidth, gap: 12 },
-  settingIcon: { width: 36, height: 36, borderRadius: 10, justifyContent: "center", alignItems: "center" },
-  settingContent: { flex: 1, gap: 4 },
-  settingLabel: { fontSize: 11 },
-  settingLabel2: { fontSize: 15 },
-  settingSub: { fontSize: 12 },
-  inputRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  settingInput: { flex: 1, fontSize: 15, padding: 0 },
   toggleRow: { flexDirection: "row", alignItems: "center", padding: 14, borderBottomWidth: StyleSheet.hairlineWidth, gap: 12 },
+  iconWrap: { width: 34, height: 34, borderRadius: 10, justifyContent: "center", alignItems: "center" },
+  rowContent: { flex: 1, gap: 2 },
+  rowLabel: { fontSize: 15 },
+  rowSub: { fontSize: 12 },
   toggle: { width: 46, height: 26, borderRadius: 13, padding: 3, justifyContent: "center" },
   toggleKnob: { width: 20, height: 20, borderRadius: 10 },
-  infoRow: { flexDirection: "row", alignItems: "center", padding: 14, borderBottomWidth: StyleSheet.hairlineWidth, gap: 12 },
-  infoLabel: { flex: 1, fontSize: 15 },
-  infoValue: { fontSize: 14 },
-  actions: { gap: 12 },
-  saveBtn: { flexDirection: "row", justifyContent: "center", alignItems: "center", padding: 16, borderRadius: 16, gap: 8 },
-  saveBtnText: { fontSize: 16 },
-  dangerBtn: { flexDirection: "row", justifyContent: "center", alignItems: "center", padding: 16, borderRadius: 16, gap: 8, borderWidth: 1 },
-  dangerBtnText: { fontSize: 16 },
+  legalText: { fontSize: 11, textAlign: "center", marginTop: 8, lineHeight: 16 },
 });

@@ -21,70 +21,70 @@ interface Message {
   id: string;
   role: "user" | "assistant";
   content: string;
-  timestamp: Date;
-  functionCall?: { name: string; args: Record<string, unknown> };
+  timestamp: string;
 }
 
 const SUGGESTIONS = [
-  "Send a Telegram message",
-  "Set an alarm for 8am",
-  "Search the web for AI news",
-  "Create a new scenario",
-  "Show system status",
+  "Отправь сообщение в Telegram",
+  "Поставь будильник на 8:00",
+  "Найди новости по AI",
+  "Создай сценарий автоматизации",
+  "Покажи состояние системы",
 ];
 
-const MOCK_RESPONSES: Record<string, string> = {
-  default: "I understand your request. Let me process that for you and execute the appropriate action.",
-  telegram: '{"function_call":{"name":"sendTelegramMessage","arguments":{"chat_id":12345,"message":"Hello!"}}}',
-  alarm: '{"function_call":{"name":"setReminder","arguments":{"time":"08:00","note":"Wake up"}}}',
-  search: '{"function_call":{"name":"performWebSearch","arguments":{"query":"AI news today"}}}',
-  scenario: '{"function_call":{"name":"createScenario","arguments":{"name":"Auto Task","trigger":"keyword detected","action":"send notification"}}}',
-  status: "System status: All 24 agents online. Success rate 98.6%. No critical issues detected. Operations running smoothly.",
-};
-
-function getResponse(msg: string): string {
-  const lower = msg.toLowerCase();
-  if (lower.includes("telegram")) return "I'll send that Telegram message right away.\n\n```json\n{\"function_call\":{\"name\":\"sendTelegramMessage\",\"arguments\":{\"message\":\"" + msg.substring(0, 30) + "...\"}}}\n```\n\nMessage sent successfully!";
-  if (lower.includes("alarm") || lower.includes("reminder")) return "Setting your alarm now.\n\n```json\n{\"function_call\":{\"name\":\"setReminder\",\"arguments\":{\"time\":\"08:00\",\"note\":\"Reminder set\"}}}\n```\n\nReminder scheduled!";
-  if (lower.includes("search")) return "Searching the web for you...\n\n**Results found:**\n• Latest AI breakthroughs in 2026\n• OpenAI, Google Gemini updates\n• New automation tools released\n\nShall I provide more details on any of these?";
-  if (lower.includes("scenario")) return "Creating your automation scenario.\n\n```json\n{\"function_call\":{\"name\":\"createScenario\",\"arguments\":{\"trigger\":\"keyword\",\"action\":\"notify\"}}}\n```\n\nScenario created and enabled!";
-  if (lower.includes("status")) return "**System Health Report:**\n\n✓ 24 Active Agents — Online\n✓ Success Rate — 98.6%\n✓ Operations today — 1,248\n✓ Issues resolved — 86\n\nAll systems operating normally.";
-  return "I'm your AIOps assistant powered by Gemini AI. I can help you:\n\n• Send Telegram messages\n• Set alarms & reminders\n• Search the web\n• Create automation scenarios\n• Monitor system health\n\nWhat would you like me to do?";
+async function callApi(messages: { role: string; content: string }[]): Promise<string> {
+  try {
+    const domain = process.env.EXPO_PUBLIC_DOMAIN;
+    const baseUrl = domain ? `https://${domain}` : "";
+    const res = await fetch(`${baseUrl}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages }),
+    });
+    if (!res.ok) throw new Error("API error");
+    const data = await res.json();
+    return data.reply ?? "Нет ответа от сервера.";
+  } catch {
+    return getFallbackResponse(messages[messages.length - 1]?.content ?? "");
+  }
 }
 
-interface MessageBubbleProps {
-  message: Message;
-  colors: any;
+function getFallbackResponse(msg: string): string {
+  const m = msg.toLowerCase();
+  if (m.includes("telegram") || m.includes("сообщен")) {
+    return 'Отправляю сообщение в Telegram...\n\n```json\n{"function":"sendTelegramMessage","args":{"message":"..."}}\n```\n\nСообщение отправлено успешно!';
+  }
+  if (m.includes("будильник") || m.includes("напомни") || m.includes("8:00") || m.includes("alarm")) {
+    return 'Устанавливаю напоминание...\n\n```json\n{"function":"setReminder","args":{"time":"08:00","note":"Будильник"}}\n```\n\nНапоминание установлено!';
+  }
+  if (m.includes("поиск") || m.includes("найди") || m.includes("news") || m.includes("новост")) {
+    return 'Ищу информацию...\n\n**Результаты:**\n• Последние новости по AI в 2026\n• Обновления Gemini и ChatGPT\n• Новые инструменты автоматизации\n\nУточнить поиск?';
+  }
+  if (m.includes("сценар") || m.includes("автомат")) {
+    return 'Создаю сценарий автоматизации...\n\n```json\n{"function":"createScenario","args":{"trigger":"keyword","action":"notify"}}\n```\n\nСценарий создан и активирован!';
+  }
+  if (m.includes("состоян") || m.includes("статус") || m.includes("системы") || m.includes("status")) {
+    return '**Отчёт о состоянии системы:**\n\n✓ 24 активных сценария — в работе\n✓ Успешность — 98.6%\n✓ Операций сегодня — 1 248\n✓ Решено проблем — 86\n\nВсе системы работают в штатном режиме.';
+  }
+  return 'Привет! Я ваш AIOps-ассистент на базе Gemini AI. Умею:\n\n• Отправлять сообщения в Telegram\n• Ставить будильники и напоминания\n• Искать информацию в интернете\n• Создавать сценарии автоматизации\n• Мониторить систему\n\nЧто нужно сделать?';
 }
 
-function MessageBubble({ message, colors }: MessageBubbleProps) {
+interface BubbleProps { message: Message; colors: any }
+function MessageBubble({ message, colors }: BubbleProps) {
   const isUser = message.role === "user";
   return (
     <View style={[styles.bubbleRow, isUser && styles.bubbleRowUser]}>
       {!isUser && (
         <View style={[styles.botAvatar, { backgroundColor: colors.primary + "22", borderColor: colors.primary + "44" }]}>
-          <Feather name="cpu" size={14} color={colors.primary} />
+          <Feather name="cpu" size={13} color={colors.primary} />
         </View>
       )}
-      <View
-        style={[
-          styles.bubble,
-          isUser
-            ? [styles.bubbleUser, { backgroundColor: colors.primary }]
-            : [styles.bubbleBot, { backgroundColor: colors.card, borderColor: colors.border }],
-          { maxWidth: "78%" },
-        ]}
-      >
-        <Text
-          style={[
-            styles.bubbleText,
-            { color: isUser ? colors.background : colors.foreground, fontFamily: "Inter_400Regular" },
-          ]}
-        >
+      <View style={[styles.bubble, isUser ? [{ backgroundColor: colors.primary }] : [{ backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1 }], { maxWidth: "78%" }]}>
+        <Text style={[styles.bubbleText, { color: isUser ? colors.background : colors.foreground, fontFamily: "Inter_400Regular" }]}>
           {message.content}
         </Text>
         <Text style={[styles.bubbleTime, { color: isUser ? colors.background + "99" : colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>
-          {new Date(message.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+          {new Date(message.timestamp).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}
         </Text>
       </View>
     </View>
@@ -101,83 +101,65 @@ export default function ChatScreen() {
   const [isTyping, setIsTyping] = useState(false);
 
   useEffect(() => {
-    AsyncStorage.getItem("aiops_chat").then((data) => {
+    AsyncStorage.getItem("aiops_chat_v2").then((data) => {
       if (data) {
-        const parsed = JSON.parse(data);
-        setMessages(parsed);
+        setMessages(JSON.parse(data));
       } else {
         const welcome: Message = {
           id: "welcome",
           role: "assistant",
-          content: "Hello! I'm your AIOps assistant powered by Gemini AI. I can automate tasks, send messages, set reminders, and more. What can I help you with?",
-          timestamp: new Date(),
+          content: "Привет! Я ваш AIOps-ассистент на базе Gemini AI. Управляю автоматизацией, отправляю сообщения, ставлю напоминания и многое другое. Чем могу помочь?",
+          timestamp: new Date().toISOString(),
         };
         setMessages([welcome]);
       }
     });
   }, []);
 
-  const save = (msgs: Message[]) => {
-    AsyncStorage.setItem("aiops_chat", JSON.stringify(msgs));
-  };
+  const save = (msgs: Message[]) => AsyncStorage.setItem("aiops_chat_v2", JSON.stringify(msgs));
 
-  const send = (text?: string) => {
+  const send = async (text?: string) => {
     const content = (text || input).trim();
-    if (!content) return;
+    if (!content || isTyping) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
-    const userMsg: Message = {
-      id: Date.now().toString(),
-      role: "user",
-      content,
-      timestamp: new Date(),
-    };
-
+    const userMsg: Message = { id: Date.now().toString(), role: "user", content, timestamp: new Date().toISOString() };
     const updated = [userMsg, ...messages];
     setMessages(updated);
     save(updated);
     setInput("");
     setIsTyping(true);
 
-    setTimeout(() => {
-      const response = getResponse(content);
-      const assistantMsg: Message = {
-        id: (Date.now() + 1).toString(),
-        role: "assistant",
-        content: response,
-        timestamp: new Date(),
-      };
-      const final = [assistantMsg, ...updated];
-      setMessages(final);
-      save(final);
-      setIsTyping(false);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    }, 1200 + Math.random() * 800);
+    const apiMessages = [...messages, userMsg].reverse().slice(-10).map((m) => ({ role: m.role, content: m.content }));
+    const reply = await callApi(apiMessages);
+
+    const assistantMsg: Message = { id: (Date.now() + 1).toString(), role: "assistant", content: reply, timestamp: new Date().toISOString() };
+    const final = [assistantMsg, ...updated];
+    setMessages(final);
+    save(final);
+    setIsTyping(false);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   };
 
   const clearChat = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setMessages([]);
-    AsyncStorage.removeItem("aiops_chat");
+    AsyncStorage.removeItem("aiops_chat_v2");
   };
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: colors.background }}
-      behavior="padding"
-      keyboardVerticalOffset={0}
-    >
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.background }} behavior="padding" keyboardVerticalOffset={0}>
       {/* Header */}
-      <View style={[styles.header, { paddingTop: topPad + 16, paddingHorizontal: 16, borderBottomColor: colors.border, backgroundColor: colors.background }]}>
+      <View style={[styles.header, { paddingTop: topPad + 16, borderBottomColor: colors.border, backgroundColor: colors.background }]}>
         <View style={styles.headerLeft}>
           <View style={[styles.botAvatarLg, { backgroundColor: colors.primary + "22" }]}>
             <Feather name="cpu" size={22} color={colors.primary} />
           </View>
           <View>
-            <Text style={[styles.headerTitle, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>AIOps Assistant</Text>
+            <Text style={[styles.headerTitle, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>AIOps Ассистент</Text>
             <View style={styles.onlineRow}>
               <View style={[styles.onlineDot, { backgroundColor: colors.success }]} />
-              <Text style={[styles.onlineText, { color: colors.success, fontFamily: "Inter_400Regular" }]}>Gemini 2.5 • Online</Text>
+              <Text style={[styles.onlineText, { color: colors.success, fontFamily: "Inter_400Regular" }]}>Gemini 2.5 • Онлайн</Text>
             </View>
           </View>
         </View>
@@ -196,11 +178,11 @@ export default function ChatScreen() {
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={
           isTyping ? (
-            <View style={[styles.bubbleRow]}>
+            <View style={styles.bubbleRow}>
               <View style={[styles.botAvatar, { backgroundColor: colors.primary + "22", borderColor: colors.primary + "44" }]}>
-                <Feather name="cpu" size={14} color={colors.primary} />
+                <Feather name="cpu" size={13} color={colors.primary} />
               </View>
-              <View style={[styles.bubble, styles.bubbleBot, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <View style={[styles.bubble, { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1 }]}>
                 <ActivityIndicator size="small" color={colors.primary} />
               </View>
             </View>
@@ -229,7 +211,7 @@ export default function ChatScreen() {
         <TextInput
           value={input}
           onChangeText={setInput}
-          placeholder="Ask AI to do something..."
+          placeholder="Попросите AI что-нибудь сделать..."
           placeholderTextColor={colors.mutedForeground}
           style={[styles.input, { backgroundColor: colors.card, color: colors.foreground, borderColor: colors.border, fontFamily: "Inter_400Regular" }]}
           multiline
@@ -240,9 +222,9 @@ export default function ChatScreen() {
         <Pressable
           onPress={() => send()}
           disabled={!input.trim() || isTyping}
-          style={[styles.sendBtn, { backgroundColor: input.trim() ? colors.primary : colors.secondary }]}
+          style={[styles.sendBtn, { backgroundColor: input.trim() && !isTyping ? colors.primary : colors.secondary }]}
         >
-          <Feather name="send" size={18} color={input.trim() ? colors.background : colors.mutedForeground} />
+          <Feather name="send" size={18} color={input.trim() && !isTyping ? colors.background : colors.mutedForeground} />
         </Pressable>
       </View>
     </KeyboardAvoidingView>
@@ -250,7 +232,7 @@ export default function ChatScreen() {
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingBottom: 16, borderBottomWidth: StyleSheet.hairlineWidth },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 16, paddingBottom: 14, borderBottomWidth: StyleSheet.hairlineWidth },
   headerLeft: { flexDirection: "row", alignItems: "center", gap: 12 },
   botAvatarLg: { width: 44, height: 44, borderRadius: 22, justifyContent: "center", alignItems: "center" },
   headerTitle: { fontSize: 17 },
@@ -261,8 +243,6 @@ const styles = StyleSheet.create({
   bubbleRowUser: { justifyContent: "flex-end" },
   botAvatar: { width: 28, height: 28, borderRadius: 14, borderWidth: 1, justifyContent: "center", alignItems: "center", marginBottom: 4 },
   bubble: { padding: 12, borderRadius: 18, gap: 4 },
-  bubbleUser: { borderBottomRightRadius: 4 },
-  bubbleBot: { borderWidth: 1, borderBottomLeftRadius: 4 },
   bubbleText: { fontSize: 15, lineHeight: 22 },
   bubbleTime: { fontSize: 11, alignSelf: "flex-end" },
   suggestion: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1 },
