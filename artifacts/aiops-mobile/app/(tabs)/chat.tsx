@@ -267,16 +267,21 @@ export default function ChatScreen() {
     syncToDb(msgs);
   };
 
-  // Telegram contacts (server-side via API)
+  // Telegram contacts (local AsyncStorage)
   const saveContact = async (name: string, chatId: string) => {
-    const authH = token ? { Authorization: `Bearer ${token}` } : {};
     try {
-      const res = await fetch(`${API_BASE}/api/telegram/contacts`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authH },
-        body: JSON.stringify({ name, chat_id: chatId }),
-      });
-      if (!res.ok) throw new Error("Save failed");
+      const contacts = JSON.parse(await AsyncStorage.getItem("aiops_telegram_contacts") || "{}");
+      contacts[name.toLowerCase()] = chatId;
+      await AsyncStorage.setItem("aiops_telegram_contacts", JSON.stringify(contacts));
+      
+      // Also sync to server if authorized
+      if (token) {
+        fetch(`${API_BASE}/api/telegram/contacts`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ name, chat_id: chatId }),
+        }).catch(() => {});
+      }
       return true;
     } catch {
       return false;
@@ -284,14 +289,9 @@ export default function ChatScreen() {
   };
 
   const getContactChatId = async (name: string): Promise<string | null> => {
-    const authH = token ? { Authorization: `Bearer ${token}` } : {};
     try {
-      const res = await fetch(`${API_BASE}/api/telegram/contacts/${encodeURIComponent(name)}`, {
-        headers: authH,
-      });
-      if (!res.ok) return null;
-      const data = await res.json() as any;
-      return data?.chat_id || null;
+      const contacts = JSON.parse(await AsyncStorage.getItem("aiops_telegram_contacts") || "{}");
+      return contacts[name.toLowerCase()] || null;
     } catch {
       return null;
     }
