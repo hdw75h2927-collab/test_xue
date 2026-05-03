@@ -91,6 +91,7 @@ export default function SettingsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { user, signOut } = useAuth();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
 
   const [currentPlan, setCurrentPlan] = useState<PlanId>("free");
@@ -131,11 +132,13 @@ export default function SettingsScreen() {
       {/* Profile card */}
       <View style={[styles.profileCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <View style={[styles.profileAvatar, { backgroundColor: colors.accent }]}>
-          <Feather name="cpu" size={22} color="#fff" />
+          <Feather name="user" size={22} color="#fff" />
         </View>
         <View style={{ flex: 1, gap: 2 }}>
-          <Text style={[{ color: colors.foreground, fontSize: 17, fontFamily: "Inter_700Bold" }]}>AIOps Assistant</Text>
-          <Text style={[{ color: colors.primary, fontSize: 13, fontFamily: "Inter_400Regular" }]}>Gemini 2.5 Flash</Text>
+          <Text style={[{ color: colors.foreground, fontSize: 15, fontFamily: "Inter_700Bold" }]} numberOfLines={1}>
+            {user?.email || "Пользователь"}
+          </Text>
+          <Text style={[{ color: colors.primary, fontSize: 12, fontFamily: "Inter_400Regular" }]}>Gemini 2.5 Flash</Text>
         </View>
         <View style={[styles.planPill, { backgroundColor: planColor + "22", borderColor: planColor + "55" }]}>
           <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: planColor }} />
@@ -212,6 +215,21 @@ export default function SettingsScreen() {
           <Text style={[styles.rowSub, { color: colors.primary, fontFamily: "Inter_600SemiBold" }]}>120</Text>
         </View>
       </View>
+
+      {/* Logout */}
+      <Text style={[styles.groupLabel, { color: colors.mutedForeground }]}>АККАУНТ</Text>
+      <TouchableOpacity
+        onPress={() => {
+          Alert.alert("Выйти из аккаунта", "Вы уверены?", [
+            { text: "Отмена", style: "cancel" },
+            { text: "Выйти", style: "destructive", onPress: async () => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); await signOut(); } },
+          ]);
+        }}
+        style={[styles.logoutBtn, { backgroundColor: colors.card, borderColor: colors.destructive + "44" }]}
+      >
+        <Feather name="log-out" size={18} color={colors.destructive} />
+        <Text style={[{ color: colors.destructive, fontSize: 15, fontFamily: "Inter_600SemiBold" }]}>Выйти из аккаунта</Text>
+      </TouchableOpacity>
     </ScrollView>
   );
 }
@@ -229,5 +247,6 @@ const styles = StyleSheet.create({
   rowLabel: { fontSize: 15 },
   rowSub: { fontSize: 12 },
   toggle: { width: 46, height: 26, borderRadius: 13, padding: 3, justifyContent: "center" },
+  logoutBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, padding: 16, borderRadius: 16, borderWidth: 1, marginBottom: 20 },
   knob: { width: 20, height: 20, borderRadius: 10 },
 });
