@@ -267,11 +267,23 @@ export default function ChatScreen() {
     syncToDb(msgs);
   };
 
-  // Handle AI actions (create scenario, etc.)
-  const handleActions = (actions: ChatAction[], replyText: string) => {
+  // Contacts cache (AsyncStorage)
+  const saveContact = async (name: string, chatId: string) => {
+    const contacts = JSON.parse(await AsyncStorage.getItem("aiops_telegram_contacts") || "{}");
+    contacts[name.toLowerCase()] = chatId;
+    await AsyncStorage.setItem("aiops_telegram_contacts", JSON.stringify(contacts));
+  };
+
+  const getContactChatId = async (name: string): Promise<string | null> => {
+    const contacts = JSON.parse(await AsyncStorage.getItem("aiops_telegram_contacts") || "{}");
+    return contacts[name.toLowerCase()] || null;
+  };
+
+  // Handle AI actions (create scenario, send telegram, etc.)
+  const handleActions = async (actions: ChatAction[], replyText: string) => {
     if (!actions || actions.length === 0) return;
 
-    actions.forEach((action) => {
+    for (const action of actions) {
       if (action.type === "SCENARIO") {
         const { name, trigger, action: act } = action.data;
         Alert.alert(
@@ -304,8 +316,64 @@ export default function ChatScreen() {
             },
           ]
         );
+      } else if (action.type === "TELEGRAM") {
+        const { text, to } = action.data;
+        // If recipient specified but not default chat
+        if (to && to.trim()) {
+          const chatId = await getContactChatId(to);
+          if (!chatId) {
+            // Ask user for Chat ID
+            Alert.alert(
+              `📨 Chat ID для ${to}?`,
+              `AI хочет отправить сообщение контакту «${to}», но я не знаю его Chat ID.\n\nЧиталь инструкцию выше о том, как получить Chat ID.`,
+              [
+                { text: "Отмена", style: "cancel" },
+                {
+                  text: "Ввести Chat ID",
+                  onPress: () => {
+                    // Simplified: show an alert to manually add
+                    Alert.prompt(
+                      "Chat ID",
+                      `Введи Chat ID для контакта «${to}»:\n(Например: -1001234567890 или @username)`,
+                      [
+                        { text: "Отмена", style: "cancel" },
+                        {
+                          text: "Сохранить",
+                          onPress: (cid) => {
+                            if (cid?.trim()) {
+                              saveContact(to, cid);
+                              Alert.alert("✅ Сохранено!", `Chat ID для ${to} сохранён.`);
+                            }
+                          },
+                        },
+                      ]
+                    );
+                  },
+                },
+              ]
+            );
+            continue;
+          }
+          // Send to saved contact
+          try {
+            const res = await fetch(`${API_BASE}/api/integrations/telegram/send`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+              body: JSON.stringify({ text, chat_id: chatId }),
+            });
+            const result = await res.json() as any;
+            if (result.ok) {
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              Alert.alert("✅ Отправлено!", `Сообщение отправлено контакту ${to}`);
+            } else {
+              Alert.alert("❌ Ошибка", result.error || "Не удалось отправить");
+            }
+          } catch {
+            Alert.alert("❌ Ошибка", "Нет соединения");
+          }
+        }
       }
-    });
+    }
   };
 
   const send = async (text?: string, isVoice = false) => {
@@ -343,7 +411,7 @@ export default function ChatScreen() {
         streamRef.current += chunk;
         setStreamingText(streamRef.current);
       },
-      (actions) => {
+      async (actions) => {
         const reply = streamRef.current.trim();
         if (!reply) {
           const errMsg: Message = { id: (Date.now() + 1).toString(), role: "assistant", content: "Нет ответа от AI. Попробуйте ещё раз.", timestamp: new Date().toISOString() };
@@ -363,7 +431,7 @@ export default function ChatScreen() {
         setStreamingText("");
         streamRef.current = "";
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        if (actions && actions.length > 0) handleActions(actions, reply);
+        if (actions && actions.length > 0) await handleActions(actions, reply);
       },
       (err) => {
         const errMsg: Message = { id: (Date.now() + 1).toString(), role: "assistant", content: err, timestamp: new Date().toISOString() };
