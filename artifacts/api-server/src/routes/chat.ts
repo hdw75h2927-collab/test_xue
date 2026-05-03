@@ -134,19 +134,23 @@ chatRouter.post("/chat", async (req, res) => {
         const tgPayload = JSON.parse(telegramMatch[1]);
         const tgConfig = await getTelegramConfig(userId);
         if (tgConfig?.bot_token) {
-          let chatId = tgConfig.default_chat_id;
-          // If specific contact mentioned, try to get their chat_id from DB
+          let chatId = "";
+          
+          // If specific contact mentioned, MUST find it
           if (tgPayload.to && tgPayload.to.trim()) {
             const contactChatId = await getTelegramContactChatId(userId, tgPayload.to);
-            if (contactChatId) {
-              chatId = contactChatId;
+            if (!contactChatId) {
+              // Contact specified but not found — error, don't use default
+              telegramResult = `⚠️ Контакт «${tgPayload.to}» не найден. Сначала добавь его Chat ID.`;
             } else {
-              // Contact not in DB — will be handled by mobile app
-              req.log.info(`Contact "${tgPayload.to}" not found for user ${userId}, will use default chat`);
+              chatId = contactChatId;
             }
+          } else {
+            // No specific contact — use default
+            chatId = tgConfig.default_chat_id || "";
           }
           
-          if (chatId) {
+          if (chatId && !telegramResult) {
             const tgRes = await fetch(`https://api.telegram.org/bot${tgConfig.bot_token}/sendMessage`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -154,7 +158,7 @@ chatRouter.post("/chat", async (req, res) => {
             });
             const tgData = await tgRes.json() as any;
             telegramResult = tgData.ok ? "✅ Отправлено в Telegram" : `❌ Ошибка Telegram: ${tgData.description}`;
-          } else {
+          } else if (!chatId && !telegramResult) {
             telegramResult = "⚠️ Не указан Chat ID. Добавь контакт в Командном Центре или через AI.";
           }
         } else {
@@ -241,10 +245,18 @@ chatRouter.post("/chat/stream", async (req, res) => {
       try {
         const tgConfig = await getTelegramConfig(userId);
         if (tgConfig?.bot_token) {
-          let chatId = tgConfig.default_chat_id;
+          let chatId = "";
+          
+          // If specific contact mentioned, MUST find it
           if (tgAction.data.to && tgAction.data.to.trim()) {
             const contactChatId = await getTelegramContactChatId(userId, tgAction.data.to);
-            if (contactChatId) chatId = contactChatId;
+            if (!contactChatId) {
+              res.write(`data: ${JSON.stringify({ content: `\n\n⚠️ Контакт «${tgAction.data.to}» не найден. Сначала добавь его Chat ID.` })}\n\n`);
+              return;
+            }
+            chatId = contactChatId;
+          } else {
+            chatId = tgConfig.default_chat_id || "";
           }
           
           if (chatId) {
@@ -257,7 +269,7 @@ chatRouter.post("/chat/stream", async (req, res) => {
             const status = tgData.ok ? "\n\n✅ Отправлено в Telegram" : `\n\n❌ Ошибка: ${tgData.description}`;
             res.write(`data: ${JSON.stringify({ content: status })}\n\n`);
           } else {
-            res.write(`data: ${JSON.stringify({ content: "\n\n⚠️ Chat ID не найден для этого контакта" })}\n\n`);
+            res.write(`data: ${JSON.stringify({ content: "\n\n⚠️ Chat ID не указан. Добавь контакт в Командном Центре." })}\n\n`);
           }
         } else {
           res.write(`data: ${JSON.stringify({ content: "\n\n⚠️ Telegram не настроен. Добавь токен в Командном Центре." })}\n\n`);
