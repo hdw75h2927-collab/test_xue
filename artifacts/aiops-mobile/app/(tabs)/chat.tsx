@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -10,6 +11,7 @@ import {
   FlatList,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -19,6 +21,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { useDeviceId } from "@/hooks/useDeviceId";
+import { usePlan } from "@/hooks/usePlan";
 
 interface Message {
   id: string;
@@ -28,17 +31,16 @@ interface Message {
 }
 
 const SUGGESTIONS = [
-  "Сколько будет 7+7?",
-  "Отправь сообщение в Telegram",
-  "Помоги создать сценарий",
-  "Поставь будильник на 8:00",
+  "Найди тренды AI в 2025 году",
+  "Помоги создать сценарий автоматизации",
+  "Составь план на неделю",
+  "Проанализируй мой бизнес",
+  "Напиши скрипт для Telegram-бота",
   "Что такое AIOps?",
 ];
 
 const API_BASE = (() => {
-  if (Platform.OS === "web") {
-    return typeof window !== "undefined" ? "" : "";
-  }
+  if (Platform.OS === "web") return "";
   const domain = process.env.EXPO_PUBLIC_DOMAIN;
   return domain ? `https://${domain}` : "";
 })();
@@ -177,9 +179,11 @@ function MessageBubble({ message, colors, onCopy, onRetry, isLast }: BubbleProps
 export default function ChatScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
   const deviceId = useDeviceId();
+  const { canSendAI, remainingToday, recordAIRequest, limits, plan } = usePlan();
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
@@ -190,11 +194,10 @@ export default function ChatScreen() {
   const WELCOME: Message = {
     id: "welcome",
     role: "assistant",
-    content: "Привет! Я AIOps-ассистент на базе Gemini AI 🤖\n\nМогу:\n• Решать задачи (попробуй 7+7)\n• Помогать с автоматизацией\n• Отвечать на любые вопросы\n\nЧем помочь?",
+    content: "Привет! Я AIOps — твой AI-помощник на базе Gemini 2.5 Flash.\n\nАвтоматизирую рутину, ищу информацию в интернете, помогаю с бизнесом, анализирую данные и создаю сценарии под любую задачу.\n\nПросто напиши что нужно — и я сделаю это за тебя.",
     timestamp: new Date().toISOString(),
   };
 
-  // Load from DB first, then fall back to AsyncStorage
   useEffect(() => {
     if (!deviceId) return;
     fetch(`${API_BASE}/api/sync/chat`, {
@@ -203,7 +206,6 @@ export default function ChatScreen() {
       .then((r) => (r.ok ? r.json() : null))
       .then((rows) => {
         if (Array.isArray(rows) && rows.length > 0) {
-          // rows come newest-first from DB
           const msgs: Message[] = rows.map((r: any) => ({
             id: r.id,
             role: r.role as "user" | "assistant",
@@ -227,7 +229,6 @@ export default function ChatScreen() {
 
   const syncToDb = (msgs: Message[]) => {
     if (!deviceId) return;
-    // Only sync the 2 newest messages (just added)
     const toSync = msgs.slice(0, 2);
     fetch(`${API_BASE}/api/sync/chat`, {
       method: "POST",
@@ -244,6 +245,18 @@ export default function ChatScreen() {
   const send = async (text?: string) => {
     const content = (text || input).trim();
     if (!content || isTyping) return;
+
+    if (!canSendAI) {
+      const limitMsg: Message = {
+        id: Date.now().toString(),
+        role: "assistant",
+        content: `Достигнут дневной лимит ${limits.aiRequestsPerDay} запросов для плана Базовый.\n\nОформи Premium для безлимитных запросов — 990 ₽/мес, 7 дней бесплатно.`,
+        timestamp: new Date().toISOString(),
+      };
+      setMessages((prev) => [limitMsg, ...prev]);
+      return;
+    }
+
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
     const userMsg: Message = { id: Date.now().toString(), role: "user", content, timestamp: new Date().toISOString() };
@@ -255,7 +268,8 @@ export default function ChatScreen() {
     setStreamingText("");
     streamRef.current = "";
 
-    // messages is stored newest-first; reverse to get chronological, then append userMsg
+    await recordAIRequest();
+
     const apiMessages = [...messages]
       .reverse()
       .concat([userMsg])
@@ -271,7 +285,6 @@ export default function ChatScreen() {
       () => {
         const reply = streamRef.current.trim();
         if (!reply) {
-          // stream gave empty — fallback to non-streaming
           fetch(`${API_BASE}/api/chat`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -332,6 +345,8 @@ export default function ChatScreen() {
     }
   };
 
+  const showSuggestions = messages.length <= 1;
+
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.background }} behavior="padding" keyboardVerticalOffset={0}>
       {/* Header */}
@@ -354,6 +369,13 @@ export default function ChatScreen() {
           {copied && (
             <View style={[styles.copiedBadge, { backgroundColor: colors.success + "22" }]}>
               <Text style={{ color: colors.success, fontSize: 11, fontFamily: "Inter_500Medium" }}>Скопировано</Text>
+            </View>
+          )}
+          {plan === "free" && remainingToday !== Infinity && (
+            <View style={[styles.limitBadge, { backgroundColor: remainingToday <= 5 ? colors.destructive + "22" : colors.card, borderColor: remainingToday <= 5 ? colors.destructive + "55" : colors.border }]}>
+              <Text style={{ color: remainingToday <= 5 ? colors.destructive : colors.mutedForeground, fontSize: 11, fontFamily: "Inter_500Medium" }}>
+                {remainingToday}/{limits.aiRequestsPerDay}
+              </Text>
             </View>
           )}
           <TouchableOpacity onPress={clearChat} style={[styles.iconBtn, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -397,19 +419,37 @@ export default function ChatScreen() {
       />
 
       {/* Quick suggestions */}
-      {messages.length <= 1 && (
-        <FlatList
-          data={SUGGESTIONS}
-          keyExtractor={(s) => s}
+      {showSuggestions && (
+        <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: 12, gap: 8, paddingVertical: 8 }}
-          renderItem={({ item }) => (
-            <Pressable onPress={() => send(item)} style={[styles.suggestion, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              <Text style={[styles.suggestionText, { color: colors.foreground, fontFamily: "Inter_400Regular" }]}>{item}</Text>
+          contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 6, gap: 8 }}
+          style={{ flexShrink: 0 }}
+        >
+          {SUGGESTIONS.map((s) => (
+            <Pressable
+              key={s}
+              onPress={() => send(s)}
+              style={[styles.suggestion, { backgroundColor: colors.card, borderColor: colors.border }]}
+            >
+              <Text style={[styles.suggestionText, { color: colors.foreground, fontFamily: "Inter_400Regular" }]}>{s}</Text>
             </Pressable>
-          )}
-        />
+          ))}
+        </ScrollView>
+      )}
+
+      {/* Free plan upgrade banner */}
+      {!canSendAI && (
+        <Pressable
+          onPress={() => router.push("/subscription")}
+          style={[styles.limitBanner, { backgroundColor: colors.destructive + "15", borderColor: colors.destructive + "44" }]}
+        >
+          <Feather name="lock" size={14} color={colors.destructive} />
+          <Text style={[styles.limitBannerText, { color: colors.destructive, fontFamily: "Inter_500Medium" }]}>
+            Лимит запросов исчерпан. Нажми для Premium
+          </Text>
+          <Feather name="chevron-right" size={14} color={colors.destructive} />
+        </Pressable>
       )}
 
       {/* Input */}
@@ -417,22 +457,23 @@ export default function ChatScreen() {
         <TextInput
           value={input}
           onChangeText={setInput}
-          placeholder="Напишите AI сообщение..."
+          placeholder={canSendAI ? "Напишите AI сообщение..." : "Лимит запросов на сегодня исчерпан"}
           placeholderTextColor={colors.mutedForeground}
           style={[styles.input, { backgroundColor: colors.card, color: colors.foreground, borderColor: colors.border, fontFamily: "Inter_400Regular" }]}
           multiline
           maxLength={2000}
           onSubmitEditing={() => send()}
+          editable={canSendAI}
         />
         <Pressable
           onPress={() => send()}
-          disabled={!input.trim() || isTyping}
-          style={[styles.sendBtn, { backgroundColor: input.trim() && !isTyping ? colors.primary : colors.secondary }]}
+          disabled={!input.trim() || isTyping || !canSendAI}
+          style={[styles.sendBtn, { backgroundColor: input.trim() && !isTyping && canSendAI ? colors.primary : colors.secondary }]}
         >
           {isTyping ? (
             <ActivityIndicator size="small" color={colors.mutedForeground} />
           ) : (
-            <Feather name="send" size={18} color={input.trim() ? colors.background : colors.mutedForeground} />
+            <Feather name="send" size={18} color={input.trim() && canSendAI ? colors.background : colors.mutedForeground} />
           )}
         </Pressable>
       </View>
@@ -449,6 +490,7 @@ const styles = StyleSheet.create({
   onlineDot: { width: 6, height: 6, borderRadius: 3 },
   onlineText: { fontSize: 12 },
   iconBtn: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, justifyContent: "center", alignItems: "center" },
+  limitBadge: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 10, borderWidth: 1 },
   copiedBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
   bubbleRow: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
   bubbleRowUser: { justifyContent: "flex-end" },
@@ -459,8 +501,10 @@ const styles = StyleSheet.create({
   actionsRow: { flexDirection: "row", gap: 6 },
   actionBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, borderWidth: 1 },
   actionText: { fontSize: 12 },
-  suggestion: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1 },
+  suggestion: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16, borderWidth: 1 },
   suggestionText: { fontSize: 13 },
+  limitBanner: { flexDirection: "row", alignItems: "center", gap: 8, marginHorizontal: 12, marginBottom: 8, padding: 10, borderRadius: 12, borderWidth: 1 },
+  limitBannerText: { flex: 1, fontSize: 13 },
   inputArea: { flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 12, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth },
   input: { flex: 1, borderWidth: 1, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10, fontSize: 15, maxHeight: 120 },
   sendBtn: { width: 42, height: 42, borderRadius: 21, justifyContent: "center", alignItems: "center", marginBottom: 2 },

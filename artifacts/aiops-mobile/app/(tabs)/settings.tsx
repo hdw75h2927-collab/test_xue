@@ -222,7 +222,7 @@ export default function SettingsScreen() {
         onPress={() => {
           Alert.alert("Выйти из аккаунта", "Вы уверены?", [
             { text: "Отмена", style: "cancel" },
-            { text: "Выйти", style: "destructive", onPress: async () => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); await signOut(); } },
+            { text: "Выйти", style: "destructive", onPress: async () => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); await signOut(); router.replace("/login"); } },
           ]);
         }}
         style={[styles.logoutBtn, { backgroundColor: colors.card, borderColor: colors.destructive + "44" }]}

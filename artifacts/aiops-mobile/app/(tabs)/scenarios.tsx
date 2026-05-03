@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
+import { useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -18,6 +19,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { useDeviceId } from "@/hooks/useDeviceId";
+import { usePlan } from "@/hooks/usePlan";
 
 type TabId = "premium" | "my" | "work" | "study";
 
@@ -201,9 +203,12 @@ const API_BASE = Platform.OS === "web" ? "" : (process.env.EXPO_PUBLIC_DOMAIN ? 
 export default function ScenariosScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const deviceId = useDeviceId();
-  const [activeTab, setActiveTab] = useState<TabId>("premium");
+  const { plan, limits } = usePlan();
+  const isFree = plan === "free";
+  const [activeTab, setActiveTab] = useState<TabId>(isFree ? "my" : "premium");
   const [myScenarios, setMyScenarios] = useState<MyScenario[]>([]);
   const [folders, setFolders] = useState<CustomFolder[]>([]);
   const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null);
@@ -294,6 +299,11 @@ export default function ScenariosScreen() {
   };
 
   const addFromCatalog = (item: CatalogItem) => {
+    if (isFree && myScenarios.length >= limits.maxScenarios) {
+      setSelectedItem(null);
+      router.push("/subscription");
+      return;
+    }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     const s: MyScenario = { id: item.id + "_" + Date.now(), name: item.name, trigger: item.trigger, action: item.action, enabled: true, runs: 0, fromTab: item.tab };
     saveMy([s, ...myScenarios]);
@@ -302,6 +312,11 @@ export default function ScenariosScreen() {
 
   const createScenario = () => {
     if (!newName.trim()) return;
+    if (isFree && myScenarios.length >= limits.maxScenarios) {
+      setShowNewScenario(false);
+      router.push("/subscription");
+      return;
+    }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     const s: MyScenario = { id: "custom_" + Date.now(), name: newName.trim(), trigger: newTrigger.trim() || "По запросу", action: newAction.trim() || "Выполнить задачу", enabled: true, runs: 0, folderId: newFolderId };
     saveMy([s, ...myScenarios]);
@@ -345,6 +360,11 @@ export default function ScenariosScreen() {
 
   const createFolder = () => {
     if (!folderName.trim()) return;
+    if (isFree) {
+      setShowNewFolder(false);
+      router.push("/subscription");
+      return;
+    }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     const f: CustomFolder = { id: "folder_" + Date.now(), name: folderName.trim(), color: folderColor, icon: folderIcon, expanded: true };
     saveFolders([...folders, f]);
@@ -444,17 +464,27 @@ export default function ScenariosScreen() {
           {TABS.map((tab) => {
             const color = TAB_COLORS[tab.id];
             const isActive = activeTab === tab.id;
+            const isLocked = isFree && tab.id === "premium";
             return (
               <Pressable
                 key={tab.id}
-                onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setActiveTab(tab.id); }}
-                style={[styles.tab, { backgroundColor: isActive ? color : colors.card, borderColor: isActive ? color : colors.border }]}
+                onPress={() => {
+                  if (isLocked) { router.push("/subscription"); return; }
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setActiveTab(tab.id);
+                }}
+                style={[styles.tab, { backgroundColor: isActive ? color : colors.card, borderColor: isActive ? color : colors.border, opacity: isLocked ? 0.6 : 1 }]}
               >
-                <Feather name={tab.icon as any} size={13} color={isActive ? "#000" : colors.mutedForeground} />
+                <Feather name={isLocked ? "lock" : tab.icon as any} size={13} color={isActive ? "#000" : colors.mutedForeground} />
                 <Text style={[styles.tabText, { color: isActive ? "#000" : colors.mutedForeground, fontFamily: isActive ? "Inter_700Bold" : "Inter_400Regular" }]}>{tab.label}</Text>
                 {tab.id === "my" && myScenarios.length > 0 && (
                   <View style={[styles.tabCount, { backgroundColor: isActive ? "#00000033" : colors.accent }]}>
                     <Text style={[styles.tabCountText, { color: isActive ? "#000" : "#fff" }]}>{myScenarios.length}</Text>
+                  </View>
+                )}
+                {isLocked && (
+                  <View style={[styles.tabCount, { backgroundColor: "#FFB80033" }]}>
+                    <Text style={[styles.tabCountText, { color: "#FFB800" }]}>PRO</Text>
                   </View>
                 )}
               </Pressable>
@@ -485,21 +515,35 @@ export default function ScenariosScreen() {
           contentContainerStyle={{ padding: 14, paddingBottom: Platform.OS === "web" ? 34 + 84 : 100, gap: 12 }}
           showsVerticalScrollIndicator={false}
         >
+          {/* Free plan limit banner */}
+          {isFree && (
+            <Pressable
+              onPress={() => router.push("/subscription")}
+              style={[styles.freeBanner, { backgroundColor: colors.primary + "12", borderColor: colors.primary + "40" }]}
+            >
+              <Feather name="zap" size={14} color={colors.primary} />
+              <Text style={[{ flex: 1, color: colors.mutedForeground, fontSize: 12, fontFamily: "Inter_400Regular" }]}>
+                Базовый план: <Text style={{ color: colors.primary, fontFamily: "Inter_600SemiBold" }}>{myScenarios.length}/{limits.maxScenarios} сценариев</Text>. Нажми для Premium
+              </Text>
+              <Feather name="chevron-right" size={14} color={colors.primary} />
+            </Pressable>
+          )}
+
           {/* Action buttons */}
           <View style={{ flexDirection: "row", gap: 10 }}>
             <Pressable
               onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setShowNewScenario(true); }}
-              style={[styles.actionBtn, { backgroundColor: colors.primary, flex: 1 }]}
+              style={[styles.actionBtn, { backgroundColor: colors.primary, flex: 1, opacity: isFree && myScenarios.length >= limits.maxScenarios ? 0.5 : 1 }]}
             >
               <Feather name="plus" size={16} color="#000" />
               <Text style={[styles.actionBtnText, { color: "#000", fontFamily: "Inter_700Bold" }]}>Новый сценарий</Text>
             </Pressable>
             <Pressable
-              onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setShowNewFolder(true); }}
+              onPress={() => { if (isFree) { router.push("/subscription"); return; } Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setShowNewFolder(true); }}
               style={[styles.actionBtn, { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, flex: 1 }]}
             >
-              <Feather name="folder-plus" size={16} color={colors.accent} />
-              <Text style={[styles.actionBtnText, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>Новая папка</Text>
+              <Feather name={isFree ? "lock" : "folder-plus"} size={16} color={isFree ? colors.mutedForeground : colors.accent} />
+              <Text style={[styles.actionBtnText, { color: isFree ? colors.mutedForeground : colors.foreground, fontFamily: "Inter_600SemiBold" }]}>{isFree ? "Папки (Premium)" : "Новая папка"}</Text>
             </Pressable>
           </View>
 
@@ -760,6 +804,7 @@ const styles = StyleSheet.create({
   triggerRow: { flexDirection: "row", alignItems: "center", gap: 5 },
   triggerText: { fontSize: 12, flex: 1 },
   addBtn: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, justifyContent: "center", alignItems: "center" },
+  freeBanner: { flexDirection: "row", alignItems: "center", gap: 8, padding: 11, borderRadius: 12, borderWidth: 1 },
   actionBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 14 },
   actionBtnText: { fontSize: 14 },
   empty: { alignItems: "center", gap: 14, paddingTop: 40 },
