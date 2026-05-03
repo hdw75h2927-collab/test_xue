@@ -3,6 +3,8 @@ import healthRouter from "./health";
 import chatRouter from "./chat";
 import syncRouter from "./sync";
 import authRouter from "./auth";
+import integrationsRouter from "./integrations";
+import voiceRouter from "./voice";
 
 const router: IRouter = Router();
 
@@ -10,5 +12,7 @@ router.use(healthRouter);
 router.use(authRouter);
 router.use(chatRouter);
 router.use(syncRouter);
+router.use(integrationsRouter);
+router.use(voiceRouter);
 
 export default router;

@@ -56,9 +56,11 @@ interface LinkRowProps {
   onPress: () => void;
   iconColor?: string;
   last?: boolean;
+  badge?: string;
+  badgeColor?: string;
 }
 
-function LinkRow({ icon, label, value, onPress, iconColor, last }: LinkRowProps) {
+function LinkRow({ icon, label, value, onPress, iconColor, last, badge, badgeColor }: LinkRowProps) {
   const colors = useColors();
   return (
     <TouchableOpacity
@@ -69,6 +71,11 @@ function LinkRow({ icon, label, value, onPress, iconColor, last }: LinkRowProps)
         <Feather name={icon as any} size={16} color={iconColor || colors.mutedForeground} />
       </View>
       <Text style={[styles.rowLabel, { color: colors.foreground, fontFamily: "Inter_500Medium", flex: 1 }]}>{label}</Text>
+      {badge && (
+        <View style={{ backgroundColor: (badgeColor || colors.primary) + "22", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, marginRight: 6 }}>
+          <Text style={{ color: badgeColor || colors.primary, fontSize: 10, fontFamily: "Inter_700Bold" }}>{badge}</Text>
+        </View>
+      )}
       {value && <Text style={[styles.rowSub, { color: colors.mutedForeground, fontFamily: "Inter_400Regular", marginRight: 6 }]}>{value}</Text>}
       <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
     </TouchableOpacity>
@@ -146,6 +153,20 @@ export default function SettingsScreen() {
         </View>
       </View>
 
+      {/* Command Center */}
+      <Text style={[styles.groupLabel, { color: colors.mutedForeground }]}>ИНТЕГРАЦИИ</Text>
+      <View style={[styles.card, { backgroundColor: colors.card, borderColor: "#00E0FF33" }]}>
+        <LinkRow
+          icon="terminal"
+          label="Командный Центр"
+          iconColor="#00E0FF"
+          badge="НОВОЕ"
+          badgeColor="#00E0FF"
+          onPress={() => router.push("/command-center")}
+          last
+        />
+      </View>
+
       {/* Subscription */}
       <Text style={[styles.groupLabel, { color: colors.mutedForeground }]}>ПОДПИСКА</Text>
       <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -208,6 +229,11 @@ export default function SettingsScreen() {
           <Feather name="cpu" size={16} color={colors.mutedForeground} />
           <Text style={[styles.rowLabel, { color: colors.foreground, fontFamily: "Inter_500Medium", flex: 1, marginLeft: 12 }]}>AI-модель</Text>
           <Text style={[styles.rowSub, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>Gemini 2.5 Flash</Text>
+        </View>
+        <View style={[styles.row, { borderBottomColor: colors.border }]}>
+          <Feather name="shield" size={16} color={colors.mutedForeground} />
+          <Text style={[styles.rowLabel, { color: colors.foreground, fontFamily: "Inter_500Medium", flex: 1, marginLeft: 12 }]}>Шифрование ключей</Text>
+          <Text style={[styles.rowSub, { color: "#00E5A0", fontFamily: "Inter_600SemiBold" }]}>AES-256</Text>
         </View>
         <View style={[styles.row, { borderBottomColor: "transparent" }]}>
           <Feather name="link" size={16} color={colors.mutedForeground} />

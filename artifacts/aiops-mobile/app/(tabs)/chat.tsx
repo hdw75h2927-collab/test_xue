@@ -1,11 +1,15 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
+import { Audio } from "expo-av";
+import * as Speech from "expo-speech";
+import * as FileSystem from "expo-file-system";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Animated,
   Clipboard,
   FlatList,
@@ -22,20 +26,27 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { useDeviceId } from "@/hooks/useDeviceId";
 import { usePlan } from "@/hooks/usePlan";
+import { useAuth } from "@/hooks/useAuth";
 
 interface Message {
   id: string;
   role: "user" | "assistant";
   content: string;
   timestamp: string;
+  isVoice?: boolean;
+}
+
+interface ChatAction {
+  type: "SCENARIO" | "TELEGRAM" | "EMAIL" | "REMINDER";
+  data: Record<string, string>;
 }
 
 const SUGGESTIONS = [
   "Найди тренды AI в 2025 году",
-  "Помоги создать сценарий автоматизации",
+  "Создай сценарий: утренний дайджест в Telegram",
+  "Отправь в Telegram: Привет от AIOps!",
   "Составь план на неделю",
-  "Проанализируй мой бизнес",
-  "Напиши скрипт для Telegram-бота",
+  "Напиши email: краткий отчёт по итогам недели",
   "Что такое AIOps?",
 ];
 
@@ -47,14 +58,17 @@ const API_BASE = (() => {
 
 async function callGemini(
   messages: { role: string; content: string }[],
+  token: string | undefined,
   onChunk: (text: string) => void,
-  onDone: () => void,
+  onDone: (actions?: ChatAction[]) => void,
   onError: (e: string) => void,
 ) {
+  const authHeaders: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+
   try {
     const res = await fetch(`${API_BASE}/api/chat/stream`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify({ messages }),
     });
 
@@ -63,6 +77,7 @@ async function callGemini(
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
+    let finalActions: ChatAction[] = [];
 
     while (true) {
       const { done, value } = await reader.read();
@@ -75,29 +90,32 @@ async function callGemini(
           try {
             const data = JSON.parse(line.slice(6));
             if (data.content) onChunk(data.content);
-            if (data.done) { onDone(); return; }
+            if (data.actions) finalActions = data.actions;
+            if (data.done) { onDone(finalActions); return; }
           } catch {}
         }
       }
     }
-    onDone();
+    onDone(finalActions);
   } catch {
     try {
+      const authHeaders2: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
       const res = await fetch(`${API_BASE}/api/chat`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders2 },
         body: JSON.stringify({ messages }),
       });
       if (res.ok) {
         const data = await res.json();
         onChunk(data.reply ?? "Ошибка AI.");
+        onDone(data.actions || []);
       } else {
         onChunk("Не удалось подключиться к AI. Проверьте соединение.");
+        onDone();
       }
     } catch {
       onError("Ошибка подключения к серверу.");
     }
-    onDone();
   }
 }
 
@@ -150,6 +168,12 @@ function MessageBubble({ message, colors, onCopy, onRetry, isLast }: BubbleProps
       )}
       <View style={{ maxWidth: "78%", gap: 4 }}>
         <View style={[styles.bubble, isUser ? { backgroundColor: colors.primary } : { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1 }]}>
+          {message.isVoice && isUser && (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginBottom: 4 }}>
+              <Feather name="mic" size={11} color={colors.background + "CC"} />
+              <Text style={{ color: colors.background + "AA", fontSize: 10, fontFamily: "Inter_500Medium" }}>Голосовое</Text>
+            </View>
+          )}
           <Text style={[styles.bubbleText, { color: isUser ? colors.background : colors.foreground, fontFamily: "Inter_400Regular" }]}>
             {message.content}
           </Text>
@@ -184,6 +208,9 @@ export default function ChatScreen() {
   const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
   const deviceId = useDeviceId();
   const { canSendAI, remainingToday, recordAIRequest, limits, plan } = usePlan();
+  const { session } = useAuth();
+  const token = session?.access_token;
+
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
@@ -191,48 +218,36 @@ export default function ChatScreen() {
   const [copied, setCopied] = useState(false);
   const streamRef = useRef("");
 
+  // Voice state
+  const [isRecording, setIsRecording] = useState(false);
+  const [isProcessingVoice, setIsProcessingVoice] = useState(false);
+  const recordingRef = useRef<Audio.Recording | null>(null);
+  const voicePulse = useRef(new Animated.Value(1)).current;
+
   const WELCOME: Message = {
-    id: "welcome_v2",
+    id: "welcome_v4",
     role: "assistant",
-    content: "Привет! Я AIOps — твой AI-помощник на базе Gemini 2.5 Flash.\n\nАвтоматизирую рутину, ищу информацию в интернете в реальном времени, помогаю с бизнесом, анализирую данные и создаю сценарии под любую задачу.\n\nПросто напиши что нужно — и я сделаю это за тебя.",
+    content: "Привет! Я AIOps — твой AI-помощник на базе Gemini 2.5 Flash.\n\nАвтоматизирую рутину, ищу информацию в реальном времени, отправляю сообщения в Telegram, создаю сценарии автоматизации и многое другое.\n\n🎤 Нажми микрофон для голосового ввода\n⚡ Попробуй: «Создай сценарий...» или «Отправь в Telegram...»",
     timestamp: new Date().toISOString(),
   };
 
   useEffect(() => {
     if (!deviceId) return;
-    fetch(`${API_BASE}/api/sync/chat`, {
-      headers: { "x-device-id": deviceId },
-    })
+    fetch(`${API_BASE}/api/sync/chat`, { headers: { "x-device-id": deviceId } })
       .then((r) => (r.ok ? r.json() : null))
       .then((rows) => {
         if (Array.isArray(rows) && rows.length > 0) {
-          const msgs: Message[] = rows.map((r: any) => ({
-            id: r.id,
-            role: r.role as "user" | "assistant",
-            content: r.content,
-            timestamp: r.createdAt,
-          }));
+          const msgs: Message[] = rows.map((r: any) => ({ id: r.id, role: r.role as "user" | "assistant", content: r.content, timestamp: r.createdAt }));
           setMessages(msgs);
-          AsyncStorage.setItem("aiops_chat_v4", JSON.stringify(msgs));
+          AsyncStorage.setItem("aiops_chat_v5", JSON.stringify(msgs));
         } else {
-          AsyncStorage.getItem("aiops_chat_v4").then((data) => {
-            if (data) {
-              const parsed: Message[] = JSON.parse(data);
-              // Upgrade old welcome message to new version
-              const upgraded = parsed.map((m) =>
-                m.id === "welcome"
-                  ? { ...m, id: "welcome_v2", content: WELCOME.content }
-                  : m
-              );
-              setMessages(upgraded);
-            } else {
-              setMessages([WELCOME]);
-            }
+          AsyncStorage.getItem("aiops_chat_v5").then((data) => {
+            setMessages(data ? JSON.parse(data) : [WELCOME]);
           });
         }
       })
       .catch(() => {
-        AsyncStorage.getItem("aiops_chat_v4").then((data) => {
+        AsyncStorage.getItem("aiops_chat_v5").then((data) => {
           setMessages(data ? JSON.parse(data) : [WELCOME]);
         });
       });
@@ -240,20 +255,60 @@ export default function ChatScreen() {
 
   const syncToDb = (msgs: Message[]) => {
     if (!deviceId) return;
-    const toSync = msgs.slice(0, 2);
     fetch(`${API_BASE}/api/sync/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-device-id": deviceId },
-      body: JSON.stringify({ messages: toSync.map((m) => ({ id: m.id, role: m.role, content: m.content })) }),
+      body: JSON.stringify({ messages: msgs.slice(0, 2).map((m) => ({ id: m.id, role: m.role, content: m.content })) }),
     }).catch(() => {});
   };
 
   const save = (msgs: Message[]) => {
-    AsyncStorage.setItem("aiops_chat_v4", JSON.stringify(msgs));
+    AsyncStorage.setItem("aiops_chat_v5", JSON.stringify(msgs));
     syncToDb(msgs);
   };
 
-  const send = async (text?: string) => {
+  // Handle AI actions (create scenario, etc.)
+  const handleActions = (actions: ChatAction[], replyText: string) => {
+    if (!actions || actions.length === 0) return;
+
+    actions.forEach((action) => {
+      if (action.type === "SCENARIO") {
+        const { name, trigger, action: act } = action.data;
+        Alert.alert(
+          "⚡ Создать сценарий?",
+          `AI предлагает создать автоматизацию:\n\n📋 ${name}\n🔔 Триггер: ${trigger || "по запросу"}\n⚙️ Действие: ${act || "выполнить"}`,
+          [
+            { text: "Отмена", style: "cancel" },
+            {
+              text: "Создать",
+              onPress: async () => {
+                try {
+                  const authH = token ? { Authorization: `Bearer ${token}` } : {};
+                  await fetch(`${API_BASE}/api/sync/scenarios`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "x-device-id": deviceId || "", ...authH },
+                    body: JSON.stringify({
+                      name: name || "Новый сценарий",
+                      description: `${trigger || ""} → ${act || ""}`,
+                      trigger: trigger || "manual",
+                      action: act || "notify",
+                      isActive: true,
+                    }),
+                  });
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                  Alert.alert("✅ Готово!", `Сценарий «${name}» создан.\nОткрой вкладку Сценарии для управления.`);
+                } catch {
+                  Alert.alert("Ошибка", "Не удалось создать сценарий");
+                }
+              },
+            },
+          ]
+        );
+      }
+    });
+  };
+
+  const send = async (text?: string, isVoice = false) => {
     const content = (text || input).trim();
     if (!content || isTyping) return;
 
@@ -261,7 +316,7 @@ export default function ChatScreen() {
       const limitMsg: Message = {
         id: Date.now().toString(),
         role: "assistant",
-        content: `Достигнут дневной лимит ${limits.aiRequestsPerDay} запросов для плана Базовый.\n\nОформи Premium для безлимитных запросов — 990 ₽/мес, 7 дней бесплатно.`,
+        content: `Достигнут дневной лимит ${limits.aiRequestsPerDay} запросов для плана Базовый.\n\nОформи Premium для безлимитных запросов — 990 ₽/мес.`,
         timestamp: new Date().toISOString(),
       };
       setMessages((prev) => [limitMsg, ...prev]);
@@ -269,8 +324,7 @@ export default function ChatScreen() {
     }
 
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-
-    const userMsg: Message = { id: Date.now().toString(), role: "user", content, timestamp: new Date().toISOString() };
+    const userMsg: Message = { id: Date.now().toString(), role: "user", content, timestamp: new Date().toISOString(), isVoice };
     const withUser = [userMsg, ...messages];
     setMessages(withUser);
     save(withUser);
@@ -278,42 +332,27 @@ export default function ChatScreen() {
     setIsTyping(true);
     setStreamingText("");
     streamRef.current = "";
-
     await recordAIRequest();
 
-    const apiMessages = [...messages]
-      .reverse()
-      .concat([userMsg])
-      .slice(-20)
-      .map((m) => ({ role: m.role, content: m.content }));
+    const apiMessages = [...messages].reverse().concat([userMsg]).slice(-20).map((m) => ({ role: m.role, content: m.content }));
 
     await callGemini(
       apiMessages,
+      token,
       (chunk) => {
         streamRef.current += chunk;
         setStreamingText(streamRef.current);
       },
-      () => {
+      (actions) => {
         const reply = streamRef.current.trim();
         if (!reply) {
-          fetch(`${API_BASE}/api/chat`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ messages: apiMessages }),
-          })
-            .then((r) => r.ok ? r.json() : Promise.reject("bad status"))
-            .then((data) => {
-              const assistantMsg: Message = { id: (Date.now() + 1).toString(), role: "assistant", content: data.reply || "Нет ответа.", timestamp: new Date().toISOString() };
-              const final = [assistantMsg, userMsg, ...messages];
-              setMessages(final);
-              save(final);
-              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            })
-            .catch(() => {
-              const errMsg: Message = { id: (Date.now() + 1).toString(), role: "assistant", content: "Ошибка соединения с AI. Попробуйте ещё раз.", timestamp: new Date().toISOString() };
-              setMessages([errMsg, userMsg, ...messages]);
-            })
-            .finally(() => { setIsTyping(false); setStreamingText(""); streamRef.current = ""; });
+          const errMsg: Message = { id: (Date.now() + 1).toString(), role: "assistant", content: "Нет ответа от AI. Попробуйте ещё раз.", timestamp: new Date().toISOString() };
+          const final = [errMsg, userMsg, ...messages];
+          setMessages(final);
+          save(final);
+          setIsTyping(false);
+          setStreamingText("");
+          streamRef.current = "";
           return;
         }
         const assistantMsg: Message = { id: (Date.now() + 1).toString(), role: "assistant", content: reply, timestamp: new Date().toISOString() };
@@ -324,6 +363,7 @@ export default function ChatScreen() {
         setStreamingText("");
         streamRef.current = "";
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        if (actions && actions.length > 0) handleActions(actions, reply);
       },
       (err) => {
         const errMsg: Message = { id: (Date.now() + 1).toString(), role: "assistant", content: err, timestamp: new Date().toISOString() };
@@ -337,6 +377,116 @@ export default function ChatScreen() {
     );
   };
 
+  // ── Voice recording ──────────────────────────────────────────
+  const startVoicePulse = () => {
+    Animated.loop(
+      Animated.sequence([
+        Animated.timing(voicePulse, { toValue: 1.3, duration: 600, useNativeDriver: true }),
+        Animated.timing(voicePulse, { toValue: 1, duration: 600, useNativeDriver: true }),
+      ])
+    ).start();
+  };
+
+  const stopVoicePulse = () => {
+    voicePulse.stopAnimation();
+    voicePulse.setValue(1);
+  };
+
+  const startRecording = async () => {
+    if (Platform.OS === "web") {
+      Alert.alert("Голосовой ввод", "Запись доступна только на Android. На веб используй текстовый ввод.");
+      return;
+    }
+    try {
+      const { granted } = await Audio.requestPermissionsAsync();
+      if (!granted) {
+        Alert.alert("Нет доступа", "Разреши доступ к микрофону в настройках телефона.");
+        return;
+      }
+      await Audio.setAudioModeAsync({ allowsRecordingIOS: true, playsInSilentModeIOS: true });
+      const { recording } = await Audio.Recording.createAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
+      recordingRef.current = recording;
+      setIsRecording(true);
+      startVoicePulse();
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    } catch (e) {
+      Alert.alert("Ошибка", "Не удалось начать запись.");
+    }
+  };
+
+  const stopRecording = async () => {
+    if (!recordingRef.current) return;
+    try {
+      setIsRecording(false);
+      stopVoicePulse();
+      setIsProcessingVoice(true);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+
+      await recordingRef.current.stopAndUnloadAsync();
+      const uri = recordingRef.current.getURI();
+      recordingRef.current = null;
+
+      if (!uri) { setIsProcessingVoice(false); return; }
+
+      // Read audio as base64 using expo-file-system (works on native Android)
+      let base64: string;
+      try {
+        if (Platform.OS === "web") {
+          const resp = await fetch(uri);
+          const blob = await resp.blob();
+          base64 = await new Promise<string>((res, rej) => {
+            const r = new FileReader();
+            r.onloadend = () => res((r.result as string).split(",")[1]);
+            r.onerror = rej;
+            r.readAsDataURL(blob);
+          });
+        } else {
+          base64 = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
+        }
+      } catch {
+        setIsProcessingVoice(false);
+        Alert.alert("Ошибка", "Не удалось прочитать аудиофайл.");
+        return;
+      }
+
+      try {
+        const authH = token ? { Authorization: `Bearer ${token}` } : {};
+        const res = await fetch(`${API_BASE}/api/chat/voice`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authH },
+          body: JSON.stringify({ audio: base64, mimeType: "audio/m4a" }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setIsProcessingVoice(false);
+          if (data.reply) {
+            await send(data.reply, false);
+            Speech.speak(data.reply.slice(0, 400), { language: "ru-RU", rate: 1.1 });
+          }
+        } else {
+          setIsProcessingVoice(false);
+          Alert.alert("Ошибка", "Не удалось обработать голосовое сообщение.");
+        }
+      } catch {
+        setIsProcessingVoice(false);
+        Alert.alert("Ошибка", "Нет соединения с сервером.");
+      }
+    } catch {
+      setIsRecording(false);
+      setIsProcessingVoice(false);
+      stopVoicePulse();
+      Alert.alert("Ошибка", "Не удалось остановить запись.");
+    }
+  };
+
+  const toggleRecording = () => {
+    if (isRecording) {
+      stopRecording();
+    } else {
+      startRecording();
+    }
+  };
+
   const copyMsg = (text: string) => {
     Clipboard.setString(text);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -347,12 +497,9 @@ export default function ChatScreen() {
   const clearChat = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setMessages([WELCOME]);
-    AsyncStorage.removeItem("aiops_chat_v4");
+    AsyncStorage.removeItem("aiops_chat_v5");
     if (deviceId) {
-      fetch(`${API_BASE}/api/sync/chat`, {
-        method: "DELETE",
-        headers: { "x-device-id": deviceId },
-      }).catch(() => {});
+      fetch(`${API_BASE}/api/sync/chat`, { method: "DELETE", headers: { "x-device-id": deviceId } }).catch(() => {});
     }
   };
 
@@ -369,9 +516,9 @@ export default function ChatScreen() {
           <View>
             <Text style={[styles.headerTitle, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>AIOps Ассистент</Text>
             <View style={styles.onlineRow}>
-              <View style={[styles.onlineDot, { backgroundColor: isTyping ? colors.warning : colors.success }]} />
-              <Text style={[styles.onlineText, { color: isTyping ? colors.warning : colors.success, fontFamily: "Inter_400Regular" }]}>
-                {isTyping ? "Думает..." : "Gemini 2.5 • Онлайн"}
+              <View style={[styles.onlineDot, { backgroundColor: isTyping ? colors.warning : isRecording ? "#FF4757" : colors.success }]} />
+              <Text style={[styles.onlineText, { color: isTyping ? colors.warning : isRecording ? "#FF4757" : colors.success, fontFamily: "Inter_400Regular" }]}>
+                {isTyping ? "Думает..." : isRecording ? "Запись..." : isProcessingVoice ? "Обработка..." : "Gemini 2.5 • Онлайн"}
               </Text>
             </View>
           </View>
@@ -404,7 +551,7 @@ export default function ChatScreen() {
             message={item}
             colors={colors}
             onCopy={copyMsg}
-            onRetry={send}
+            onRetry={(t) => send(t)}
             isLast={index === 0}
           />
         )}
@@ -449,7 +596,7 @@ export default function ChatScreen() {
         </ScrollView>
       )}
 
-      {/* Free plan upgrade banner */}
+      {/* Limit banner */}
       {!canSendAI && (
         <Pressable
           onPress={() => router.push("/subscription")}
@@ -463,19 +610,44 @@ export default function ChatScreen() {
         </Pressable>
       )}
 
-      {/* Input */}
+      {/* Input area */}
       <View style={[styles.inputArea, { borderTopColor: colors.border, backgroundColor: colors.background, paddingBottom: bottomPad + 8 }]}>
         <TextInput
           value={input}
           onChangeText={setInput}
-          placeholder={canSendAI ? "Напишите AI сообщение..." : "Лимит запросов на сегодня исчерпан"}
+          placeholder={canSendAI ? "Напишите AI сообщение..." : "Лимит запросов исчерпан"}
           placeholderTextColor={colors.mutedForeground}
           style={[styles.input, { backgroundColor: colors.card, color: colors.foreground, borderColor: colors.border, fontFamily: "Inter_400Regular" }]}
           multiline
           maxLength={2000}
           onSubmitEditing={() => send()}
-          editable={canSendAI}
+          editable={canSendAI && !isRecording}
         />
+
+        {/* Voice button */}
+        {canSendAI && !isTyping && (
+          <Animated.View style={{ transform: [{ scale: voicePulse }] }}>
+            <Pressable
+              onPress={toggleRecording}
+              disabled={isProcessingVoice}
+              style={[
+                styles.voiceBtn,
+                {
+                  backgroundColor: isRecording ? "#FF4757" : isProcessingVoice ? colors.secondary : colors.card,
+                  borderColor: isRecording ? "#FF4757" : colors.border,
+                },
+              ]}
+            >
+              {isProcessingVoice ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <Feather name={isRecording ? "square" : "mic"} size={18} color={isRecording ? "#fff" : colors.mutedForeground} />
+              )}
+            </Pressable>
+          </Animated.View>
+        )}
+
+        {/* Send button */}
         <Pressable
           onPress={() => send()}
           disabled={!input.trim() || isTyping || !canSendAI}
@@ -518,5 +690,6 @@ const styles = StyleSheet.create({
   limitBannerText: { flex: 1, fontSize: 13 },
   inputArea: { flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 12, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth },
   input: { flex: 1, borderWidth: 1, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10, fontSize: 15, maxHeight: 120 },
+  voiceBtn: { width: 42, height: 42, borderRadius: 21, justifyContent: "center", alignItems: "center", borderWidth: 1, marginBottom: 2 },
   sendBtn: { width: 42, height: 42, borderRadius: 21, justifyContent: "center", alignItems: "center", marginBottom: 2 },
 });

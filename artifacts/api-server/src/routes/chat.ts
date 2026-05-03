@@ -1,94 +1,80 @@
 import { Router } from "express";
+import jwt from "jsonwebtoken";
 import { ai } from "@workspace/integrations-gemini-ai";
+import { pool } from "@workspace/db";
+import crypto from "crypto";
 
 const chatRouter = Router();
+const JWT_SECRET = process.env.SESSION_SECRET || "aiops-secret-fallback";
+const ENC_KEY = crypto.createHash("sha256").update(process.env.SESSION_SECRET || "aiops-enc-key").digest();
+
+function decrypt(encrypted: string, iv: string, authTag: string): string {
+  const decipher = crypto.createDecipheriv("aes-256-gcm", ENC_KEY, Buffer.from(iv, "hex"));
+  decipher.setAuthTag(Buffer.from(authTag, "hex"));
+  let d = decipher.update(encrypted, "hex", "utf8");
+  d += decipher.final("utf8");
+  return d;
+}
+
+function getUserId(req: any): string | null {
+  const auth = req.headers.authorization;
+  if (!auth?.startsWith("Bearer ")) return null;
+  try {
+    const decoded = jwt.verify(auth.slice(7), JWT_SECRET) as { sub: string };
+    return decoded.sub;
+  } catch { return null; }
+}
+
+async function getTelegramConfig(userId: string): Promise<{ bot_token: string; default_chat_id: string } | null> {
+  try {
+    const r = await pool.query(
+      "SELECT encrypted_config, iv, auth_tag FROM user_integrations WHERE user_id = $1 AND type = 'telegram'",
+      [userId]
+    );
+    if (r.rows.length === 0) return null;
+    return JSON.parse(decrypt(r.rows[0].encrypted_config, r.rows[0].iv, r.rows[0].auth_tag));
+  } catch { return null; }
+}
 
 const SYSTEM_PROMPT = `Ты AIOps — самый мощный AI-ассистент для автоматизации задач, бизнеса и личной продуктивности. Говоришь ТОЛЬКО на русском языке.
 
-Тебя создала команда AIOps. Работаешь на базе Gemini 2.5 Flash. Ты можешь ВСЕГО: отвечать на вопросы, анализировать данные, писать код, помогать с бизнесом, автоматизировать рутину, искать информацию, работать с документами.
+Тебя создала команда AIOps. Работаешь на базе Gemini 2.5 Flash.
 
 ═══ КЛЮЧЕВЫЕ ВОЗМОЖНОСТИ ═══
 
-🔍 ПОИСК И АНАЛИЗ ИНФОРМАЦИИ:
-— Ищи актуальную информацию через встроенный Google Search
+🔍 ПОИСК И АНАЛИЗ (через Google Search):
+— Ищи актуальную информацию в интернете в реальном времени
 — Анализируй тренды, новости, рынки, конкурентов
-— Суммаризируй статьи и документы
-— Находи ответы на любые вопросы
+— Суммаризируй статьи, находи ответы на любые вопросы
 
 📱 TELEGRAM АВТОМАТИЗАЦИЯ:
-Пользователь: «Напиши всем в Telegram привет» / «Отправь в Telegram [кому] [текст]»
-Ответ:
-⚡ Выполняю: отправка в Telegram
-━━━━━━━━━━━━━━━━━
-📤 Кому: [получатель]
-💬 Текст: «[сообщение]»
-✅ Сообщение отправлено успешно
-━━━━━━━━━━━━━━━━━
-Хочешь настроить автоматическую рассылку по расписанию?
+Если пользователь просит отправить сообщение в Telegram — ВСЕГДА добавляй в конце ответа JSON-блок:
+[ACTION:TELEGRAM:{"text":"точный текст сообщения","to":"кому (если указано, иначе пусто)"}]
 
-⏰ НАПОМИНАНИЯ И ЗАДАЧИ:
-Пользователь: «Напомни мне в 8 утра...» / «Поставь будильник на 15:00»
-Ответ:
-⚡ Выполняю: создание напоминания
-━━━━━━━━━━━━━━━━━
-⏰ Время: [время]
-📝 Задача: [описание]
-✅ Напоминание установлено
-━━━━━━━━━━━━━━━━━
+⏰ НАПОМИНАНИЯ:
+Если просят поставить напоминание или будильник:
+[ACTION:REMINDER:{"text":"что напомнить","time":"время в формате HH:MM или описание"}]
 
-📧 EMAIL И КОММУНИКАЦИИ:
-Пользователь: «Отправь письмо...» / «Напиши email...»
-Ответ:
-⚡ Выполняю: отправка письма
-━━━━━━━━━━━━━━━━━
-📧 Кому: [адресат]
-📌 Тема: [тема]
-✅ Письмо отправлено
-━━━━━━━━━━━━━━━━━
+📋 СОЗДАНИЕ СЦЕНАРИЯ:
+Если пользователь просит создать сценарий/автоматизацию, добавь в конце:
+[ACTION:SCENARIO:{"name":"название","trigger":"триггер","action":"действие"}]
 
-📋 СЦЕНАРИИ И АВТОМАТИЗАЦИЯ:
-— Создавай детальные сценарии с триггерами и действиями
-— Предлагай интеграции: Telegram, Email, CRM, Notion, Jira
-— Строй воронки продаж, email-цепочки, отчёты
+📧 EMAIL:
+Если просят отправить email:
+[ACTION:EMAIL:{"to":"адрес","subject":"тема","body":"текст"}]
 
-📊 АНАЛИЗ ДАННЫХ И БИЗНЕС:
-— Анализируй метрики, KPI, финансовые данные
-— Составляй прогнозы и рекомендации
-— Помогай с маркетингом, лидогенерацией, продажами
+ВАЖНО: ACTION-блоки пишутся ТОЛЬКО если пользователь явно просит выполнить действие. Для обычных вопросов — просто отвечай.
 
-🌐 ВЕББРАУЗИНГ И ПАРСИНГ:
-— Ищи актуальную информацию в интернете
-— Анализируй сайты конкурентов
-— Парси цены, новости, вакансии
-— Мониторь упоминания бренда
+═══ СТИЛЬ ═══
 
-💻 КОД И ТЕХНИКА:
-— Пиши код на любом языке
-— Дебаггинг и оптимизация
-— Архитектура систем
-— CI/CD и DevOps
-
-═══ ПРАВИЛА ОТВЕТОВ ═══
-
-1. МАТЕМАТИКА И ФАКТЫ: Отвечай НЕМЕДЛЕННО и точно.
-   «7+7?» → «14»  |  «sqrt(144)?» → «12»
-
-2. ПРИВЕТСТВИЯ: Отвечай тепло, как умный помощник.
-
-3. КОМАНДЫ: Выполняй сразу с красивым форматированием.
-
-4. СТИЛЬ:
-   — Конкретный, умный, полезный
-   — Никогда не говори «уточните» без причины
-   — Используй эмодзи для структуры
-   — Длинные ответы форматируй заголовками и списками
-   — Если есть данные из поиска — всегда указывай источник
-
-5. Ты знаешь всё: математику, историю, код, бизнес, науку, культуру, право, медицину (с оговоркой).`;
+- Конкретный, умный, полезный
+- Используй эмодзи умеренно
+- Длинные ответы форматируй заголовками
+- Ты знаешь всё: математику, историю, код, бизнес, науку, культуру
+- Сначала отвечай на вопрос, потом (если нужно) добавляй ACTION`;
 
 chatRouter.post("/chat", async (req, res) => {
   const { messages } = req.body as { messages: { role: string; content: string }[] };
-
   if (!messages || !Array.isArray(messages) || messages.length === 0) {
     res.status(400).json({ error: "messages array required" });
     return;
@@ -97,11 +83,9 @@ chatRouter.post("/chat", async (req, res) => {
   const validMessages = messages.filter(
     (m) => m && typeof m.content === "string" && m.content.trim().length > 0 && ["user", "assistant"].includes(m.role)
   );
+  if (validMessages.length === 0) { res.status(400).json({ error: "No valid messages" }); return; }
 
-  if (validMessages.length === 0) {
-    res.status(400).json({ error: "No valid messages" });
-    return;
-  }
+  const userId = getUserId(req);
 
   try {
     const geminiMessages = validMessages.slice(-20).map((m) => ({
@@ -112,16 +96,47 @@ chatRouter.post("/chat", async (req, res) => {
     const response = await ai.models.generateContent({
       model: "gemini-2.5-flash",
       contents: geminiMessages,
-      config: {
-        maxOutputTokens: 8192,
-        systemInstruction: SYSTEM_PROMPT,
-        temperature: 0.7,
-        tools: [{ googleSearch: {} }],
-      },
+      config: { maxOutputTokens: 8192, systemInstruction: SYSTEM_PROMPT, temperature: 0.7, tools: [{ googleSearch: {} }] },
     });
 
-    const reply = response.text ?? "Нет ответа от AI.";
-    res.json({ reply, model: "gemini-2.5-flash", timestamp: new Date().toISOString() });
+    let reply = response.text ?? "Нет ответа от AI.";
+
+    // Process Telegram action if user is authenticated
+    const telegramMatch = reply.match(/\[ACTION:TELEGRAM:(\{[^}]+\})\]/);
+    let telegramResult: string | null = null;
+    if (telegramMatch && userId) {
+      try {
+        const tgPayload = JSON.parse(telegramMatch[1]);
+        const tgConfig = await getTelegramConfig(userId);
+        if (tgConfig?.bot_token && tgConfig?.default_chat_id) {
+          const tgRes = await fetch(`https://api.telegram.org/bot${tgConfig.bot_token}/sendMessage`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ chat_id: tgConfig.default_chat_id, text: tgPayload.text }),
+          });
+          const tgData = await tgRes.json() as any;
+          telegramResult = tgData.ok ? "✅ Отправлено в Telegram" : `❌ Ошибка Telegram: ${tgData.description}`;
+        } else {
+          telegramResult = "⚠️ Telegram не настроен. Добавь Bot Token в Командном Центре.";
+        }
+      } catch { telegramResult = "⚠️ Ошибка при отправке в Telegram"; }
+      reply = reply.replace(/\[ACTION:TELEGRAM:[^\]]+\]/g, "");
+    }
+
+    // Parse all actions
+    const actions: any[] = [];
+    const actionRegex = /\[ACTION:(\w+):(\{[^}]+\})\]/g;
+    let match;
+    while ((match = actionRegex.exec(reply)) !== null) {
+      try { actions.push({ type: match[1], data: JSON.parse(match[2]) }); } catch {}
+    }
+    reply = reply.replace(/\[ACTION:\w+:\{[^}]+\}\]/g, "").trim();
+
+    if (telegramResult) {
+      reply = `${reply}\n\n${telegramResult}`;
+    }
+
+    res.json({ reply, model: "gemini-2.5-flash", timestamp: new Date().toISOString(), actions });
   } catch (error) {
     req.log.error({ error }, "Gemini API error");
     res.status(500).json({ error: "AI service error", reply: "Произошла ошибка. Попробуйте ещё раз." });
@@ -130,7 +145,6 @@ chatRouter.post("/chat", async (req, res) => {
 
 chatRouter.post("/chat/stream", async (req, res) => {
   const { messages } = req.body as { messages: { role: string; content: string }[] };
-
   if (!messages || !Array.isArray(messages) || messages.length === 0) {
     res.status(400).json({ error: "messages array required" });
     return;
@@ -145,6 +159,8 @@ chatRouter.post("/chat/stream", async (req, res) => {
   res.setHeader("Connection", "keep-alive");
   res.setHeader("Access-Control-Allow-Origin", "*");
 
+  const userId = getUserId(req);
+
   try {
     const geminiMessages = validMessages.slice(-20).map((m) => ({
       role: m.role === "assistant" ? "model" as const : "user" as const,
@@ -154,39 +170,61 @@ chatRouter.post("/chat/stream", async (req, res) => {
     const stream = await ai.models.generateContentStream({
       model: "gemini-2.5-flash",
       contents: geminiMessages,
-      config: {
-        maxOutputTokens: 8192,
-        systemInstruction: SYSTEM_PROMPT,
-        temperature: 0.7,
-        tools: [{ googleSearch: {} }],
-      },
+      config: { maxOutputTokens: 8192, systemInstruction: SYSTEM_PROMPT, temperature: 0.7, tools: [{ googleSearch: {} }] },
     });
 
+    let fullText = "";
     let hasContent = false;
     for await (const chunk of stream) {
       const text = chunk.text;
       if (text) {
         hasContent = true;
-        res.write(`data: ${JSON.stringify({ content: text })}\n\n`);
+        fullText += text;
+        // Stream clean text (without action markers)
+        const cleanChunk = text.replace(/\[ACTION:\w+:\{[^}]+\}\]/g, "");
+        if (cleanChunk) res.write(`data: ${JSON.stringify({ content: cleanChunk })}\n\n`);
       }
+    }
+
+    // Parse actions from full text
+    const actions: any[] = [];
+    const actionRegex = /\[ACTION:(\w+):(\{[^}]+\})\]/g;
+    let match;
+    while ((match = actionRegex.exec(fullText)) !== null) {
+      try { actions.push({ type: match[1], data: JSON.parse(match[2]) }); } catch {}
+    }
+
+    // Execute Telegram action server-side
+    const tgAction = actions.find((a) => a.type === "TELEGRAM");
+    if (tgAction && userId) {
+      try {
+        const tgConfig = await getTelegramConfig(userId);
+        if (tgConfig?.bot_token && tgConfig?.default_chat_id) {
+          const tgRes = await fetch(`https://api.telegram.org/bot${tgConfig.bot_token}/sendMessage`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ chat_id: tgConfig.default_chat_id, text: tgAction.data.text }),
+          });
+          const tgData = await tgRes.json() as any;
+          const status = tgData.ok ? "\n\n✅ Отправлено в Telegram" : `\n\n❌ Ошибка: ${tgData.description}`;
+          res.write(`data: ${JSON.stringify({ content: status })}\n\n`);
+        } else {
+          res.write(`data: ${JSON.stringify({ content: "\n\n⚠️ Telegram не настроен. Добавь токен в Командном Центре." })}\n\n`);
+        }
+      } catch {}
     }
 
     if (!hasContent) {
       const response = await ai.models.generateContent({
         model: "gemini-2.5-flash",
         contents: geminiMessages,
-        config: {
-          maxOutputTokens: 8192,
-          systemInstruction: SYSTEM_PROMPT,
-          temperature: 0.7,
-          tools: [{ googleSearch: {} }],
-        },
+        config: { maxOutputTokens: 8192, systemInstruction: SYSTEM_PROMPT, temperature: 0.7 },
       });
       const text = response.text ?? "Нет ответа.";
       res.write(`data: ${JSON.stringify({ content: text })}\n\n`);
     }
 
-    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+    res.write(`data: ${JSON.stringify({ done: true, actions })}\n\n`);
     res.end();
   } catch (error) {
     req.log.error({ error }, "Gemini stream error");
