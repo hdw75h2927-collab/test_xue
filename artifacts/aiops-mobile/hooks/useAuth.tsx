@@ -94,7 +94,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       const data = await res.json();
       if (!res.ok) return { error: data.error || "Ошибка регистрации" };
-      if (data.session) {
+      // If email confirmation is OFF — session is returned, auto-login
+      if (!data.requiresConfirmation && data.session?.access_token) {
         const sess: Session = { ...data.session, stored_at: Date.now() };
         await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ ...sess, user: data.user }));
         setSession(sess);
