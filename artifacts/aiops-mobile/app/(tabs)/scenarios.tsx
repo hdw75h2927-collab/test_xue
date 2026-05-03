@@ -17,6 +17,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
+import { useDeviceId } from "@/hooks/useDeviceId";
 
 type TabId = "premium" | "my" | "work" | "study";
 
@@ -201,6 +202,7 @@ export default function ScenariosScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
+  const deviceId = useDeviceId();
   const [activeTab, setActiveTab] = useState<TabId>("premium");
   const [myScenarios, setMyScenarios] = useState<MyScenario[]>([]);
   const [folders, setFolders] = useState<CustomFolder[]>([]);
@@ -224,13 +226,72 @@ export default function ScenariosScreen() {
   // Edit modal
   const [editScenario, setEditScenario] = useState<MyScenario | null>(null);
 
+  // Load from DB first, fallback to AsyncStorage
   useEffect(() => {
-    AsyncStorage.getItem("aiops_my_v3").then((d) => { if (d) setMyScenarios(JSON.parse(d)); });
-    AsyncStorage.getItem("aiops_folders_v1").then((d) => { if (d) setFolders(JSON.parse(d)); });
-  }, []);
+    if (!deviceId) return;
 
-  const saveMy = (list: MyScenario[]) => { setMyScenarios(list); AsyncStorage.setItem("aiops_my_v3", JSON.stringify(list)); };
-  const saveFolders = (list: CustomFolder[]) => { setFolders(list); AsyncStorage.setItem("aiops_folders_v1", JSON.stringify(list)); };
+    // Load scenarios
+    fetch(`${API_BASE}/api/sync/scenarios`, { headers: { "x-device-id": deviceId } })
+      .then((r) => r.ok ? r.json() : null)
+      .then((rows) => {
+        if (Array.isArray(rows) && rows.length > 0) {
+          const mapped: MyScenario[] = rows.map((r: any) => ({
+            id: r.id, name: r.name, trigger: r.trigger, action: r.action,
+            enabled: r.enabled, runs: r.runs, folderId: r.folderId ?? undefined,
+            fromTab: r.fromTab as any ?? undefined,
+          }));
+          setMyScenarios(mapped);
+          AsyncStorage.setItem("aiops_my_v3", JSON.stringify(mapped));
+        } else {
+          AsyncStorage.getItem("aiops_my_v3").then((d) => { if (d) setMyScenarios(JSON.parse(d)); });
+        }
+      })
+      .catch(() => {
+        AsyncStorage.getItem("aiops_my_v3").then((d) => { if (d) setMyScenarios(JSON.parse(d)); });
+      });
+
+    // Load folders
+    fetch(`${API_BASE}/api/sync/folders`, { headers: { "x-device-id": deviceId } })
+      .then((r) => r.ok ? r.json() : null)
+      .then((rows) => {
+        if (Array.isArray(rows) && rows.length > 0) {
+          const mapped: CustomFolder[] = rows.map((r: any) => ({
+            id: r.id, name: r.name, color: r.color, icon: r.icon, expanded: true,
+          }));
+          setFolders(mapped);
+          AsyncStorage.setItem("aiops_folders_v1", JSON.stringify(mapped));
+        } else {
+          AsyncStorage.getItem("aiops_folders_v1").then((d) => { if (d) setFolders(JSON.parse(d)); });
+        }
+      })
+      .catch(() => {
+        AsyncStorage.getItem("aiops_folders_v1").then((d) => { if (d) setFolders(JSON.parse(d)); });
+      });
+  }, [deviceId]);
+
+  const saveMy = (list: MyScenario[]) => {
+    setMyScenarios(list);
+    AsyncStorage.setItem("aiops_my_v3", JSON.stringify(list));
+    if (deviceId) {
+      fetch(`${API_BASE}/api/sync/scenarios`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-device-id": deviceId },
+        body: JSON.stringify({ scenarios: list }),
+      }).catch(() => {});
+    }
+  };
+
+  const saveFolders = (list: CustomFolder[]) => {
+    setFolders(list);
+    AsyncStorage.setItem("aiops_folders_v1", JSON.stringify(list));
+    if (deviceId) {
+      fetch(`${API_BASE}/api/sync/folders`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-device-id": deviceId },
+        body: JSON.stringify({ folders: list }),
+      }).catch(() => {});
+    }
+  };
 
   const addFromCatalog = (item: CatalogItem) => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);

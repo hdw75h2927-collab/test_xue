@@ -18,6 +18,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
+import { useDeviceId } from "@/hooks/useDeviceId";
 
 interface Message {
   id: string;
@@ -178,6 +179,7 @@ export default function ChatScreen() {
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
+  const deviceId = useDeviceId();
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
@@ -185,23 +187,59 @@ export default function ChatScreen() {
   const [copied, setCopied] = useState(false);
   const streamRef = useRef("");
 
-  useEffect(() => {
-    AsyncStorage.getItem("aiops_chat_v3").then((data) => {
-      if (data) {
-        setMessages(JSON.parse(data));
-      } else {
-        const welcome: Message = {
-          id: "welcome",
-          role: "assistant",
-          content: "Привет! Я AIOps-ассистент на базе Gemini AI 🤖\n\nМогу:\n• Решать задачи (попробуй 7+7)\n• Помогать с автоматизацией\n• Отвечать на любые вопросы\n\nЧем помочь?",
-          timestamp: new Date().toISOString(),
-        };
-        setMessages([welcome]);
-      }
-    });
-  }, []);
+  const WELCOME: Message = {
+    id: "welcome",
+    role: "assistant",
+    content: "Привет! Я AIOps-ассистент на базе Gemini AI 🤖\n\nМогу:\n• Решать задачи (попробуй 7+7)\n• Помогать с автоматизацией\n• Отвечать на любые вопросы\n\nЧем помочь?",
+    timestamp: new Date().toISOString(),
+  };
 
-  const save = (msgs: Message[]) => AsyncStorage.setItem("aiops_chat_v3", JSON.stringify(msgs));
+  // Load from DB first, then fall back to AsyncStorage
+  useEffect(() => {
+    if (!deviceId) return;
+    fetch(`${API_BASE}/api/sync/chat`, {
+      headers: { "x-device-id": deviceId },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((rows) => {
+        if (Array.isArray(rows) && rows.length > 0) {
+          // rows come newest-first from DB
+          const msgs: Message[] = rows.map((r: any) => ({
+            id: r.id,
+            role: r.role as "user" | "assistant",
+            content: r.content,
+            timestamp: r.createdAt,
+          }));
+          setMessages(msgs);
+          AsyncStorage.setItem("aiops_chat_v3", JSON.stringify(msgs));
+        } else {
+          AsyncStorage.getItem("aiops_chat_v3").then((data) => {
+            setMessages(data ? JSON.parse(data) : [WELCOME]);
+          });
+        }
+      })
+      .catch(() => {
+        AsyncStorage.getItem("aiops_chat_v3").then((data) => {
+          setMessages(data ? JSON.parse(data) : [WELCOME]);
+        });
+      });
+  }, [deviceId]);
+
+  const syncToDb = (msgs: Message[]) => {
+    if (!deviceId) return;
+    // Only sync the 2 newest messages (just added)
+    const toSync = msgs.slice(0, 2);
+    fetch(`${API_BASE}/api/sync/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-device-id": deviceId },
+      body: JSON.stringify({ messages: toSync.map((m) => ({ id: m.id, role: m.role, content: m.content })) }),
+    }).catch(() => {});
+  };
+
+  const save = (msgs: Message[]) => {
+    AsyncStorage.setItem("aiops_chat_v3", JSON.stringify(msgs));
+    syncToDb(msgs);
+  };
 
   const send = async (text?: string) => {
     const content = (text || input).trim();
@@ -286,6 +324,12 @@ export default function ChatScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setMessages([]);
     AsyncStorage.removeItem("aiops_chat_v3");
+    if (deviceId) {
+      fetch(`${API_BASE}/api/sync/chat`, {
+        method: "DELETE",
+        headers: { "x-device-id": deviceId },
+      }).catch(() => {});
+    }
   };
 
   return (
