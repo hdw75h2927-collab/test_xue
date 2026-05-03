@@ -1,4 +1,6 @@
 import { Feather } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import * as Haptics from "expo-haptics";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Animated,
@@ -13,9 +15,44 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 
 const AI_SUMMARIES = [
-  "Сегодня система обработала 1 248 операций с рекордной успешностью 98.6%. Пиковая нагрузка — с 09:00 до 11:00. Рекомендую запустить сценарий «Утренний дайджест» для автоматизации этого периода.",
-  "За последние 7 дней количество Telegram-сообщений выросло на 34%. Наибольшая активность в пятницу. Предлагаю настроить автоматическую отправку еженедельного отчёта каждый понедельник.",
-  "Обнаружен паттерн: 87% пользовательских запросов связаны с автоматизацией Telegram. Рекомендую активировать пак «Маркетинг» для оптимизации этого направления.",
+  "Система обработала 1 248 операций с успешностью 98.6%. Пик — 09:00–11:00. Рекомендую запустить сценарий «Утренний дайджест» чтобы не терять лиды в это окно.",
+  "За 7 дней Telegram-активность выросла на 34%. Пятница — самый активный день. Настрой автоотправку еженедельного дайджеста в понедельник утром.",
+  "87% задач AI выполняет за 1–2 секунды. Добавь ещё 3 сценария — сэкономишь дополнительно 2 часа в неделю. Попробуй вкладку «Работа».",
+];
+
+const AI_RECOMMENDATIONS = [
+  {
+    icon: "zap" as const,
+    color: "#00E0FF",
+    title: "Автоматизируй пиковое время",
+    text: "Каждый день 09:00–11:00 — пиковая нагрузка. Сценарий «Утренний дайджест» освободит тебе 40 минут ежедневно.",
+    action: "Активировать",
+    tab: "work",
+  },
+  {
+    icon: "trending-up" as const,
+    color: "#00E5A0",
+    title: "Ты сэкономил 4.2 часа в этом месяце",
+    text: "AI выполнил 1 248 рутинных задач вместо тебя. Premium удвоит этот показатель с доступом ко всем 120 сценариям.",
+    action: "Открыть Premium",
+    tab: "subscription",
+  },
+  {
+    icon: "cpu" as const,
+    color: "#7A5CFF",
+    title: "Попробуй голосовые команды",
+    text: "Напиши в чат: «Напиши всем в Telegram привет» — AI выполнит за тебя. Или: «Сколько будет 7+7?»",
+    action: "Открыть чат",
+    tab: "chat",
+  },
+  {
+    icon: "star" as const,
+    color: "#FFB800",
+    title: "3 сценария ждут активации",
+    text: "В каталоге Premium есть «Мониторинг NPS», «Онбординг клиентов» и «Автогенерация КП» — идеальны для твоего профиля.",
+    action: "Смотреть",
+    tab: "premium",
+  },
 ];
 
 interface MetricTileProps {
@@ -23,21 +60,21 @@ interface MetricTileProps {
   label: string;
   sub: string;
   color: string;
+  positive?: boolean;
 }
 
-function MetricTile({ value, label, sub, color }: MetricTileProps) {
+function MetricTile({ value, label, sub, color, positive = true }: MetricTileProps) {
   const colors = useColors();
   return (
     <View style={[styles.metricTile, { backgroundColor: colors.card, borderColor: colors.border }]}>
       <Text style={[styles.mtValue, { color, fontFamily: "Inter_700Bold" }]}>{value}</Text>
       <Text style={[styles.mtLabel, { color: colors.foreground, fontFamily: "Inter_500Medium" }]}>{label}</Text>
-      <Text style={[styles.mtSub, { color: colors.success, fontFamily: "Inter_400Regular" }]}>{sub}</Text>
+      <Text style={[styles.mtSub, { color: positive ? colors.success : colors.destructive, fontFamily: "Inter_400Regular" }]}>{sub}</Text>
     </View>
   );
 }
 
 interface BarFillProps { height: number; color: string; delay?: number }
-
 function BarFillAnimated({ height, color, delay = 0 }: BarFillProps) {
   const anim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -75,43 +112,26 @@ function MetricBar({ label, value, max, color }: MetricBarProps) {
   );
 }
 
-interface InsightCardProps { icon: string; title: string; desc: string; value: string; trend: string; positive: boolean }
-function InsightCard({ icon, title, desc, value, trend, positive }: InsightCardProps) {
-  const colors = useColors();
-  return (
-    <View style={[styles.insCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-      <View style={[styles.insIcon, { backgroundColor: colors.accent + "22" }]}>
-        <Feather name={icon as any} size={18} color={colors.accent} />
-      </View>
-      <View style={styles.insContent}>
-        <Text style={[styles.insTitle, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>{title}</Text>
-        <Text style={[styles.insDesc, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>{desc}</Text>
-      </View>
-      <View style={styles.insRight}>
-        <Text style={[styles.insValue, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>{value}</Text>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-          <Feather name={positive ? "arrow-up-right" : "arrow-down-right"} size={11} color={positive ? colors.success : colors.destructive} />
-          <Text style={{ color: positive ? colors.success : colors.destructive, fontSize: 11, fontFamily: "Inter_500Medium" }}>{trend}</Text>
-        </View>
-      </View>
-    </View>
-  );
-}
-
 export default function InsightsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const [summaryIdx, setSummaryIdx] = useState(0);
   const fadeAnim = useRef(new Animated.Value(1)).current;
 
   const nextSummary = () => {
-    Animated.sequence([
-      Animated.timing(fadeAnim, { toValue: 0, duration: 200, useNativeDriver: true }),
-    ]).start(() => {
+    Animated.timing(fadeAnim, { toValue: 0, duration: 200, useNativeDriver: true }).start(() => {
       setSummaryIdx((i) => (i + 1) % AI_SUMMARIES.length);
       Animated.timing(fadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }).start();
     });
+  };
+
+  const onRecommendationAction = (tab: string) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (tab === "subscription") { router.push("/subscription"); return; }
+    if (tab === "chat") { router.push("/(tabs)/chat"); return; }
+    if (tab === "work" || tab === "premium") { router.push("/(tabs)/scenarios"); return; }
   };
 
   return (
@@ -128,7 +148,7 @@ export default function InsightsScreen() {
           <View style={[styles.aiAvatarWrap, { backgroundColor: colors.primary + "22" }]}>
             <Feather name="cpu" size={18} color={colors.primary} />
           </View>
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={[styles.aiLabel, { color: colors.primary, fontFamily: "Inter_700Bold" }]}>AI-сводка дня</Text>
             <Text style={[styles.aiTime, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>Обновлено 5 мин назад</Text>
           </View>
@@ -151,7 +171,7 @@ export default function InsightsScreen() {
         <MetricTile value="1 248" label="Операций" sub="+12.5%" color={colors.primary} />
         <MetricTile value="98.6%" label="Успешность" sub="+2.3%" color={colors.success} />
         <MetricTile value="24" label="Сценариев" sub="+6" color={colors.accent} />
-        <MetricTile value="86" label="Решено" sub="+18.7%" color={colors.warning} />
+        <MetricTile value="4.2ч" label="Сэкономлено" sub="+18.7%" color={colors.warning} />
       </View>
 
       {/* Weekly chart */}
@@ -197,13 +217,35 @@ export default function InsightsScreen() {
         <MetricBar label="Отчёты" value={43} max={500} color={colors.destructive} />
       </View>
 
-      {/* AI Recommendations */}
-      <Text style={[styles.subhead, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>Рекомендации AI</Text>
-      <View style={{ gap: 10, marginTop: 10 }}>
-        <InsightCard icon="trending-up" title="Пик активности" desc="09:00–11:00 — самое загруженное время" value="2ч окно" trend="+оптимально" positive />
-        <InsightCard icon="shield" title="Безопасность" desc="Уязвимостей не обнаружено" value="98.6%" trend="+2.1%" positive />
-        <InsightCard icon="zap" title="Автоматизация" desc="Задачи, выполненные AI" value="87%" trend="+5.4%" positive />
-        <InsightCard icon="alert-circle" title="Сбои операций" desc="Превышено среднее время ответа" value="14" trend="-3 сегодня" positive={false} />
+      {/* AI Recommendations — REAL actionable tips */}
+      <View style={[styles.recHeader]}>
+        <Feather name="cpu" size={15} color={colors.primary} />
+        <Text style={[styles.subhead, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>Рекомендации AI</Text>
+      </View>
+      <Text style={[{ color: colors.mutedForeground, fontSize: 12, fontFamily: "Inter_400Regular", marginBottom: 12 }]}>
+        AI проанализировал твою активность и предлагает конкретные шаги
+      </Text>
+      <View style={{ gap: 10 }}>
+        {AI_RECOMMENDATIONS.map((rec, i) => (
+          <View key={i} style={[styles.recCard, { backgroundColor: colors.card, borderColor: colors.border, borderLeftColor: rec.color, borderLeftWidth: 3 }]}>
+            <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+              <View style={[styles.recIcon, { backgroundColor: rec.color + "22" }]}>
+                <Feather name={rec.icon} size={16} color={rec.color} />
+              </View>
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={[styles.recTitle, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>{rec.title}</Text>
+                <Text style={[styles.recText, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>{rec.text}</Text>
+              </View>
+            </View>
+            <Pressable
+              onPress={() => onRecommendationAction(rec.tab)}
+              style={[styles.recBtn, { backgroundColor: rec.color + "22", borderColor: rec.color + "44" }]}
+            >
+              <Text style={[styles.recBtnText, { color: rec.color, fontFamily: "Inter_600SemiBold" }]}>{rec.action}</Text>
+              <Feather name="arrow-right" size={13} color={rec.color} />
+            </Pressable>
+          </View>
+        ))}
       </View>
     </ScrollView>
   );
@@ -216,7 +258,7 @@ const styles = StyleSheet.create({
   aiAvatarWrap: { width: 38, height: 38, borderRadius: 19, justifyContent: "center", alignItems: "center" },
   aiLabel: { fontSize: 15 },
   aiTime: { fontSize: 11, marginTop: 1 },
-  refreshBtn: { marginLeft: "auto", width: 30, height: 30, borderRadius: 15, justifyContent: "center", alignItems: "center" },
+  refreshBtn: { width: 30, height: 30, borderRadius: 15, justifyContent: "center", alignItems: "center" },
   aiText: { fontSize: 14, lineHeight: 22 },
   aiDots: { flexDirection: "row", gap: 5 },
   aiDot: { height: 6, borderRadius: 3 },
@@ -235,12 +277,12 @@ const styles = StyleSheet.create({
   weekVal: { fontSize: 9 },
   weekTrack: { width: "70%", height: 90, borderRadius: 4, overflow: "hidden", position: "relative" },
   weekDay: { fontSize: 10 },
-  subhead: { fontSize: 18, marginTop: 4, marginBottom: 4 },
-  insCard: { flexDirection: "row", alignItems: "center", padding: 14, borderRadius: 16, borderWidth: 1, gap: 12 },
-  insIcon: { width: 42, height: 42, borderRadius: 13, justifyContent: "center", alignItems: "center" },
-  insContent: { flex: 1, gap: 2 },
-  insTitle: { fontSize: 14 },
-  insDesc: { fontSize: 12 },
-  insRight: { alignItems: "flex-end", gap: 2 },
-  insValue: { fontSize: 15 },
+  recHeader: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4 },
+  subhead: { fontSize: 18 },
+  recCard: { borderRadius: 16, borderWidth: 1, padding: 14, gap: 12 },
+  recIcon: { width: 38, height: 38, borderRadius: 12, justifyContent: "center", alignItems: "center", flexShrink: 0 },
+  recTitle: { fontSize: 14 },
+  recText: { fontSize: 12, lineHeight: 18 },
+  recBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderWidth: 1, borderRadius: 10, paddingVertical: 8 },
+  recBtnText: { fontSize: 13 },
 });
