@@ -1,4 +1,4 @@
-import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
+import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import React, { useEffect, useRef } from "react";
 import {
@@ -18,82 +18,55 @@ interface StatCardProps {
   value: string;
   change: string;
   positive: boolean;
-  icon: string;
-  iconLib?: "feather" | "mci";
+  iconName: string;
+  accentColor: string;
 }
 
-function StatCard({ label, value, change, positive, icon, iconLib = "feather" }: StatCardProps) {
+function StatCard({ label, value, change, positive, iconName, accentColor }: StatCardProps) {
   const colors = useColors();
   const scale = useRef(new Animated.Value(1)).current;
 
   const onPress = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     Animated.sequence([
-      Animated.timing(scale, { toValue: 0.95, duration: 80, useNativeDriver: true }),
+      Animated.timing(scale, { toValue: 0.96, duration: 80, useNativeDriver: true }),
       Animated.timing(scale, { toValue: 1, duration: 80, useNativeDriver: true }),
     ]).start();
   };
 
   return (
-    <Pressable onPress={onPress}>
+    <Pressable onPress={onPress} style={{ flex: 1 }}>
       <Animated.View style={[styles.statCard, { backgroundColor: colors.card, borderColor: colors.border, transform: [{ scale }] }]}>
-        <View style={[styles.statIcon, { backgroundColor: colors.primary + "1A" }]}>
-          {iconLib === "mci" ? (
-            <MaterialCommunityIcons name={icon as any} size={18} color={colors.primary} />
-          ) : (
-            <Feather name={icon as any} size={18} color={colors.primary} />
-          )}
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
+          <View style={[styles.statIcon, { backgroundColor: accentColor + "22" }]}>
+            <Feather name={iconName as any} size={16} color={accentColor} />
+          </View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+            <Feather
+              name={positive ? "trending-up" : "trending-down"}
+              size={11}
+              color={positive ? colors.success : colors.destructive}
+            />
+            <Text style={{ color: positive ? colors.success : colors.destructive, fontSize: 11, fontFamily: "Inter_500Medium" }}>
+              {change}
+            </Text>
+          </View>
         </View>
-        <Text style={[styles.statValue, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>{value}</Text>
-        <Text style={[styles.statLabel, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>{label}</Text>
-        <View style={[styles.changeRow]}>
-          <Feather
-            name={positive ? "trending-up" : "trending-down"}
-            size={12}
-            color={positive ? colors.success : colors.destructive}
-          />
-          <Text style={[styles.changeText, { color: positive ? colors.success : colors.destructive, fontFamily: "Inter_500Medium" }]}>
-            {" "}{change}
-          </Text>
-        </View>
+        <Text
+          style={[styles.statValue, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.7}
+        >
+          {value}
+        </Text>
+        <Text style={[styles.statLabel, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]} numberOfLines={1}>
+          {label}
+        </Text>
       </Animated.View>
     </Pressable>
   );
 }
-
-interface ActivityBarProps {
-  height: number;
-  active?: boolean;
-}
-
-function ActivityBar({ height, active }: ActivityBarProps) {
-  const colors = useColors();
-  const anim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    Animated.timing(anim, {
-      toValue: height,
-      duration: 800 + Math.random() * 400,
-      useNativeDriver: false,
-    }).start();
-  }, []);
-
-  return (
-    <Animated.View
-      style={{
-        width: 8,
-        height: anim,
-        borderRadius: 4,
-        backgroundColor: active ? colors.primary : colors.accent,
-        opacity: active ? 1 : 0.5,
-        marginHorizontal: 3,
-        alignSelf: "flex-end",
-      }}
-    />
-  );
-}
-
-const ACTIVITY_BARS = [20, 45, 30, 60, 35, 80, 55, 40, 70, 50, 65, 90, 75, 45, 60, 35, 80, 55, 40, 70];
 
 interface OperationRowProps {
   name: string;
@@ -103,15 +76,44 @@ interface OperationRowProps {
 
 function OperationRow({ name, status, time }: OperationRowProps) {
   const colors = useColors();
-  const statusColor = status === "success" ? colors.success : status === "warning" ? colors.warning : colors.destructive;
+  const statusColor =
+    status === "success" ? colors.success : status === "warning" ? colors.warning : colors.destructive;
   const statusLabel = status === "success" ? "Success" : status === "warning" ? "Warning" : "Failed";
 
   return (
     <View style={[styles.operationRow, { borderBottomColor: colors.border }]}>
       <View style={[styles.opDot, { backgroundColor: statusColor }]} />
-      <Text style={[styles.opName, { color: colors.foreground, fontFamily: "Inter_500Medium" }]} numberOfLines={1}>{name}</Text>
-      <Text style={[styles.opStatus, { color: statusColor, fontFamily: "Inter_500Medium" }]}>{statusLabel}</Text>
+      <Text style={[styles.opName, { color: colors.foreground, fontFamily: "Inter_500Medium" }]} numberOfLines={1}>
+        {name}
+      </Text>
+      <View style={[styles.opBadge, { backgroundColor: statusColor + "22" }]}>
+        <Text style={[styles.opStatus, { color: statusColor, fontFamily: "Inter_500Medium" }]}>{statusLabel}</Text>
+      </View>
       <Text style={[styles.opTime, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>{time}</Text>
+    </View>
+  );
+}
+
+interface AgentRowProps {
+  name: string;
+  status: "online" | "busy" | "offline";
+}
+
+function AgentRow({ name, status }: AgentRowProps) {
+  const colors = useColors();
+  const statusColor = status === "online" ? colors.success : status === "busy" ? colors.warning : colors.mutedForeground;
+  return (
+    <View style={[styles.agentRow, { borderBottomColor: colors.border }]}>
+      <View style={[styles.agentAvatar, { backgroundColor: colors.primary + "22" }]}>
+        <Feather name="cpu" size={13} color={colors.primary} />
+      </View>
+      <Text style={[styles.agentName, { color: colors.foreground, fontFamily: "Inter_500Medium" }]}>{name}</Text>
+      <View style={[styles.agentStatusBadge, { backgroundColor: statusColor + "22" }]}>
+        <View style={[styles.agentDot, { backgroundColor: statusColor }]} />
+        <Text style={[styles.agentStatusText, { color: statusColor, fontFamily: "Inter_500Medium" }]}>
+          {status.charAt(0).toUpperCase() + status.slice(1)}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -121,8 +123,33 @@ const RECENT_OPS: OperationRowProps[] = [
   { name: "User Provisioning", status: "success", time: "5m ago" },
   { name: "CI/CD Pipeline", status: "success", time: "7m ago" },
   { name: "Security Scan", status: "warning", time: "12m ago" },
-  { name: "API Rate Limiter", status: "success", time: "18m ago" },
 ];
+
+const AGENTS: AgentRowProps[] = [
+  { name: "AI Agent 01", status: "online" },
+  { name: "AI Agent 02", status: "online" },
+  { name: "AI Agent 03", status: "busy" },
+  { name: "AI Agent 04", status: "online" },
+];
+
+const ACTIVITY_BARS = [18, 42, 28, 55, 32, 75, 50, 38, 65, 45, 60, 88, 70, 42, 58, 30, 78, 52, 38, 68];
+
+function ActivityBar({ height, active }: { height: number; active?: boolean }) {
+  const colors = useColors();
+  const anim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(anim, { toValue: height, duration: 700 + Math.random() * 300, useNativeDriver: false }).start();
+  }, []);
+  return (
+    <Animated.View
+      style={{
+        width: 9, height: anim, borderRadius: 5,
+        backgroundColor: active ? colors.primary : colors.accent,
+        opacity: active ? 1 : 0.45, marginHorizontal: 2, alignSelf: "flex-end",
+      }}
+    />
+  );
+}
 
 export default function HomeScreen() {
   const colors = useColors();
@@ -132,7 +159,11 @@ export default function HomeScreen() {
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{ paddingTop: topPad + 16, paddingBottom: Platform.OS === "web" ? 34 + 84 : 100, paddingHorizontal: 16 }}
+      contentContainerStyle={{
+        paddingTop: topPad + 16,
+        paddingBottom: Platform.OS === "web" ? 34 + 84 : 100,
+        paddingHorizontal: 16,
+      }}
       showsVerticalScrollIndicator={false}
     >
       {/* Header */}
@@ -152,20 +183,22 @@ export default function HomeScreen() {
         </View>
       </View>
 
-      {/* Stats Grid */}
-      <View style={styles.statsGrid}>
-        <StatCard label="Total Operations" value="1,248" change="+12.5% vs last 24h" positive icon="activity" />
-        <StatCard label="Success Rate" value="98.6%" change="+2.3% vs last 24h" positive icon="check-circle" />
-        <StatCard label="Active Agents" value="24" change="+6 vs last 24h" positive icon="cpu" />
-        <StatCard label="Resolved Issues" value="86" change="+18.7% vs last 24h" positive icon="shield" />
+      {/* Stats — 2x2 grid, each card fills half width */}
+      <View style={styles.statsRow}>
+        <StatCard label="Operations" value="1,248" change="+12.5%" positive iconName="activity" accentColor={colors.primary} />
+        <StatCard label="Success Rate" value="98.6%" change="+2.3%" positive iconName="check-circle" accentColor={colors.success} />
+      </View>
+      <View style={[styles.statsRow, { marginTop: 10 }]}>
+        <StatCard label="Active Agents" value="24" change="+6" positive iconName="cpu" accentColor={colors.accent} />
+        <StatCard label="Resolved" value="86" change="+18.7%" positive iconName="shield" accentColor={colors.warning} />
       </View>
 
-      {/* Activity Chart */}
+      {/* Operations Activity Chart */}
       <View style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <View style={styles.sectionHeader}>
           <Text style={[styles.sectionTitle, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>Operations Activity</Text>
           <View style={[styles.pill, { backgroundColor: colors.primary + "1A" }]}>
-            <Text style={[styles.pillText, { color: colors.primary, fontFamily: "Inter_500Medium" }]}>Last 24 hours</Text>
+            <Text style={[styles.pillText, { color: colors.primary, fontFamily: "Inter_500Medium" }]}>Last 24h</Text>
           </View>
         </View>
         <View style={styles.chartContainer}>
@@ -180,54 +213,64 @@ export default function HomeScreen() {
         </View>
       </View>
 
-      {/* Recent Operations */}
-      <View style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>Recent Operations</Text>
-          <Pressable>
-            <Text style={[styles.seeAll, { color: colors.primary, fontFamily: "Inter_500Medium" }]}>See all</Text>
-          </Pressable>
+      {/* Two columns: Recent Ops + Active Agents */}
+      <View style={styles.twoCol}>
+        {/* Recent Operations */}
+        <View style={[styles.halfSection, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.sectionTitle, { color: colors.foreground, fontFamily: "Inter_600SemiBold", marginBottom: 10 }]}>
+            Recent Operations
+          </Text>
+          {RECENT_OPS.map((op, i) => (
+            <OperationRow key={i} {...op} />
+          ))}
         </View>
-        {RECENT_OPS.map((op, i) => (
-          <OperationRow key={i} {...op} />
-        ))}
+        {/* Active Agents */}
+        <View style={[styles.halfSection, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.sectionTitle, { color: colors.foreground, fontFamily: "Inter_600SemiBold", marginBottom: 10 }]}>
+            Active Agents
+          </Text>
+          {AGENTS.map((a, i) => (
+            <AgentRow key={i} {...a} />
+          ))}
+        </View>
       </View>
 
       {/* System Health */}
       <View style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <Text style={[styles.sectionTitle, { color: colors.foreground, fontFamily: "Inter_600SemiBold", marginBottom: 16 }]}>System Health</Text>
-        <View style={styles.healthRow}>
-          <HealthRing value={98} colors={colors} />
-          <View style={styles.healthLegend}>
-            <LegendItem color={colors.success} label="Healthy" value="98%" colors={colors} />
-            <LegendItem color={colors.warning} label="Warning" value="1.4%" colors={colors} />
-            <LegendItem color={colors.destructive} label="Critical" value="0.6%" colors={colors} />
+        <View style={styles.sectionHeader}>
+          <Text style={[styles.sectionTitle, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>System Health</Text>
+          <View style={[styles.pill, { backgroundColor: colors.success + "22" }]}>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.success, marginRight: 5 }} />
+            <Text style={[styles.pillText, { color: colors.success, fontFamily: "Inter_500Medium" }]}>Healthy</Text>
           </View>
+        </View>
+        <View style={styles.healthBars}>
+          <HealthItem label="Healthy" value={98} color={colors.success} colors={colors} />
+          <HealthItem label="Warning" value={1.4} color={colors.warning} colors={colors} />
+          <HealthItem label="Critical" value={0.6} color={colors.destructive} colors={colors} />
         </View>
       </View>
     </ScrollView>
   );
 }
 
-function HealthRing({ value, colors }: { value: number; colors: any }) {
+function HealthItem({ label, value, color, colors }: { label: string; value: number; color: string; colors: any }) {
+  const anim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(anim, { toValue: value, duration: 900, useNativeDriver: false }).start();
+  }, []);
   return (
-    <View style={styles.healthRingContainer}>
-      <View style={[styles.healthRingOuter, { borderColor: colors.border }]}>
-        <View style={[styles.healthRingInner, { borderColor: colors.success }]}>
-          <Text style={[styles.healthValue, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>{value}%</Text>
-          <Text style={[styles.healthSub, { color: colors.success, fontFamily: "Inter_400Regular" }]}>Healthy</Text>
-        </View>
+    <View style={{ marginBottom: 10 }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 5 }}>
+        <Text style={{ color: colors.foreground, fontSize: 13, fontFamily: "Inter_500Medium" }}>{label}</Text>
+        <Text style={{ color, fontSize: 13, fontFamily: "Inter_600SemiBold" }}>{value}%</Text>
       </View>
-    </View>
-  );
-}
-
-function LegendItem({ color, label, value, colors }: { color: string; label: string; value: string; colors: any }) {
-  return (
-    <View style={styles.legendItem}>
-      <View style={[styles.legendDot, { backgroundColor: color }]} />
-      <Text style={[styles.legendLabel, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>{label}</Text>
-      <Text style={[styles.legendValue, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>{value}</Text>
+      <View style={[styles.healthTrack, { backgroundColor: colors.border }]}>
+        <Animated.View style={[styles.healthFill, {
+          backgroundColor: color,
+          width: anim.interpolate({ inputRange: [0, 100], outputRange: ["0%", "100%"] }),
+        }]} />
+      </View>
     </View>
   );
 }
@@ -235,54 +278,53 @@ function LegendItem({ color, label, value, colors }: { color: string; label: str
 const styles = StyleSheet.create({
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 20 },
   greeting: { fontSize: 13 },
-  headerTitle: { fontSize: 26, marginTop: 2 },
+  headerTitle: { fontSize: 28, marginTop: 2 },
   headerRight: { flexDirection: "row", alignItems: "center", gap: 10 },
   headerBtn: { width: 40, height: 40, borderRadius: 20, justifyContent: "center", alignItems: "center", borderWidth: 1 },
-  badge: { position: "absolute", top: 8, right: 8, width: 8, height: 8, borderRadius: 4 },
+  badge: { position: "absolute", top: 9, right: 9, width: 7, height: 7, borderRadius: 3.5 },
   avatar: { width: 40, height: 40, borderRadius: 20, justifyContent: "center", alignItems: "center" },
   avatarText: { color: "#FFF", fontSize: 13 },
-  statsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginBottom: 16 },
+
+  statsRow: { flexDirection: "row", gap: 10 },
   statCard: {
-    width: "47%",
+    flex: 1,
     padding: 14,
     borderRadius: 16,
     borderWidth: 1,
-    gap: 4,
+    gap: 6,
   },
-  statIcon: { width: 32, height: 32, borderRadius: 9, justifyContent: "center", alignItems: "center", marginBottom: 2 },
-  statValue: { fontSize: 20, flexShrink: 1 },
-  statLabel: { fontSize: 11, flexShrink: 1 },
-  changeRow: { flexDirection: "row", alignItems: "center" },
-  changeText: { fontSize: 11 },
-  section: { borderRadius: 16, borderWidth: 1, padding: 16, marginBottom: 16 },
-  sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
-  sectionTitle: { fontSize: 16 },
-  pill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 },
+  statIcon: { width: 32, height: 32, borderRadius: 10, justifyContent: "center", alignItems: "center" },
+  statValue: { fontSize: 22, marginTop: 6 },
+  statLabel: { fontSize: 12 },
+
+  section: { borderRadius: 16, borderWidth: 1, padding: 16, marginTop: 14 },
+  sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 14 },
+  sectionTitle: { fontSize: 15 },
+  pill: { flexDirection: "row", alignItems: "center", paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20 },
   pillText: { fontSize: 12 },
-  seeAll: { fontSize: 13 },
+
   chartContainer: { flexDirection: "row", alignItems: "flex-end", height: 80, marginBottom: 8 },
   chartLabels: { flexDirection: "row", justifyContent: "space-between" },
   chartLabel: { fontSize: 10 },
-  operationRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: 8,
-  },
-  opDot: { width: 8, height: 8, borderRadius: 4 },
-  opName: { flex: 1, fontSize: 14 },
-  opStatus: { fontSize: 12 },
-  opTime: { fontSize: 12, minWidth: 50, textAlign: "right" },
-  healthRow: { flexDirection: "row", alignItems: "center", gap: 24 },
-  healthRingContainer: { flex: 1, alignItems: "center" },
-  healthRingOuter: { width: 100, height: 100, borderRadius: 50, borderWidth: 8, justifyContent: "center", alignItems: "center" },
-  healthRingInner: { width: 80, height: 80, borderRadius: 40, borderWidth: 6, justifyContent: "center", alignItems: "center" },
-  healthValue: { fontSize: 20 },
-  healthSub: { fontSize: 11 },
-  healthLegend: { flex: 1, gap: 10 },
-  legendItem: { flexDirection: "row", alignItems: "center", gap: 8 },
-  legendDot: { width: 10, height: 10, borderRadius: 5 },
-  legendLabel: { flex: 1, fontSize: 13 },
-  legendValue: { fontSize: 13 },
+
+  twoCol: { flexDirection: "row", gap: 10, marginTop: 14 },
+  halfSection: { flex: 1, borderRadius: 16, borderWidth: 1, padding: 12 },
+
+  operationRow: { flexDirection: "row", alignItems: "center", paddingVertical: 7, borderBottomWidth: StyleSheet.hairlineWidth, gap: 6 },
+  opDot: { width: 7, height: 7, borderRadius: 3.5, flexShrink: 0 },
+  opName: { flex: 1, fontSize: 12 },
+  opBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8 },
+  opStatus: { fontSize: 10 },
+  opTime: { fontSize: 10, minWidth: 36, textAlign: "right" },
+
+  agentRow: { flexDirection: "row", alignItems: "center", paddingVertical: 7, borderBottomWidth: StyleSheet.hairlineWidth, gap: 8 },
+  agentAvatar: { width: 26, height: 26, borderRadius: 13, justifyContent: "center", alignItems: "center" },
+  agentName: { flex: 1, fontSize: 12 },
+  agentStatusBadge: { flexDirection: "row", alignItems: "center", paddingHorizontal: 7, paddingVertical: 3, borderRadius: 10, gap: 4 },
+  agentDot: { width: 5, height: 5, borderRadius: 2.5 },
+  agentStatusText: { fontSize: 10 },
+
+  healthBars: { gap: 2 },
+  healthTrack: { height: 6, borderRadius: 3, overflow: "hidden" },
+  healthFill: { height: "100%", borderRadius: 3 },
 });
