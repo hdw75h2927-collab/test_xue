@@ -1,0 +1,27 @@
+kind = "mobile"
+previewPath = "/mobile/"
+title = "AIOps Mobile"
+version = "1.0.0"
+id = "artifacts/aiops-mobile"
+router = "expo-domain"
+
+[[integratedSkills]]
+name = "expo"
+version = "1.0.0"
+
+[[services]]
+ensurePreviewReachable = "/status"
+name = "expo"
+paths = [ "/mobile/" ]
+localPort = 19672
+
+[services.development]
+run = "pnpm --filter @workspace/aiops-mobile run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/aiops-mobile", "run", "build" ]
+run = [ "pnpm", "--filter", "@workspace/aiops-mobile", "run", "serve" ]
+
+[services.env]
+PORT = "19672"
+BASE_PATH = "/mobile/"
